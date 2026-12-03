@@ -1,0 +1,32 @@
+name: Actualizar Focos Satelitales y Viento (Cada 6h)
+
+on:
+  schedule:
+    - cron: '15 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-satellite-data:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Sincronizar NASA FIRMS (VIIRS/MODIS) y Viento Open-Meteo (UTC-4 Bolivia)
+        run: python scripts/github_actions_sync.py
+
+      - name: Publicar datos actualizados en GitHub Pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/
+          git diff --staged --quiet || git commit -m "chore(sat): auto-sync focos NASA FIRMS y viento Open-Meteo (UTC-4 Bolivia)"
+          git push

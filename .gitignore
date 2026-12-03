@@ -1,0 +1,4 @@
+scripts/_cache/
+*.tmp
+*.pyc
+__pycache__/

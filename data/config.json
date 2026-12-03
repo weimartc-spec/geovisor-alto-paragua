@@ -1,0 +1,100 @@
+{
+  "rasters": {
+    "s2_rgb": {
+      "url": "img/s2_rgb.jpg",
+      "bounds": [
+        [
+          -20.320497,
+          -64.835501
+        ],
+        [
+          -13.359571,
+          -57.181459
+        ]
+      ],
+      "size_kb": 730.8
+    },
+    "s2_swir": {
+      "url": "img/s2_swir.jpg",
+      "bounds": [
+        [
+          -20.320497,
+          -64.835501
+        ],
+        [
+          -13.359571,
+          -57.181459
+        ]
+      ],
+      "size_kb": 749.3
+    },
+    "s2_detalle_concepcion": {
+      "url": "img/s2_detalle_concepcion.jpg",
+      "bounds": [
+        [
+          -14.429407,
+          -62.910675
+        ],
+        [
+          -14.14876,
+          -62.629853
+        ]
+      ],
+      "size_kb": 459.5
+    },
+    "precip_gpm": {
+      "url": "img/precip_gpm.png",
+      "bounds": [
+        [
+          -20.324064,
+          -64.838873
+        ],
+        [
+          -13.352259,
+          -57.177549
+        ]
+      ],
+      "size_kb": 54.9
+    },
+    "progresion_2026": {
+      "url": "img/progresion_2026.png",
+      "bounds": [
+        [
+          -20.324064,
+          -64.838873
+        ],
+        [
+          -13.352259,
+          -57.177549
+        ]
+      ],
+      "size_kb": 37.3
+    },
+    "s2_detalle_altoparagua": {
+      "url": "img/s2_detalle_altoparagua.jpg",
+      "bounds": [
+        [
+          -15.42,
+          -61.6
+        ],
+        [
+          -13.52,
+          -60.25
+        ]
+      ],
+      "size_kb": 396.6
+    }
+  },
+  "updated_utc": "2026-12-03 21:08 UTC",
+  "total_viirs": 620,
+  "total_modis": 64,
+  "total_criticos": 5,
+  "total_acumulados_2026": 6727,
+  "total_desmontes_2026": 211,
+  "total_ha_desmontes_2026": 31480.1,
+  "total_vectores_viento": 502,
+  "total_cicatrices_quema_2026": 157,
+  "total_ha_quema_2026": 28340.3,
+  "alertas_ley1720_siv": 3,
+  "updated_bot": "2026-12-03 17:08 BOT (UTC-4)"
+}

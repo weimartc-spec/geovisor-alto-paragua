@@ -1,0 +1,10 @@
+{
+  "name": "Geovisor Alto Paraguá & Chiquitanía — Monitoreo y Alerta Temprana",
+  "short_name": "Alto Paraguá GIS",
+  "description": "Sistema Comunitario de Monitoreo Territorial, Alerta Temprana de Incendios, Viento en Vivo y Deforestación (San Ignacio de Velasco / Distrito 8 Alto Paraguá)",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0f17",
+  "theme_color": "#059669",
+  "lang": "es-BO"
+}
