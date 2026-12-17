@@ -3,7 +3,7 @@ import json
 import requests
 from PIL import Image
 
-BASE_DIR = r"C:\Users\Weimar\.gemini\antigravity\scratch\geovisor-alto-paragua"
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMG_DIR = os.path.join(BASE_DIR, "img")
 DATA_DIR = os.path.join(BASE_DIR, "data")
 
@@ -60,7 +60,8 @@ print("\n=== 2. GENERANDO DETALLE SENTINEL-2 SWIR (B12-B8A-B4) SOBRE ALTO PARAGU
 ap_bounds = [[-15.42, -61.60], [-13.52, -60.25]]
 try:
     import ee
-    ee.Initialize(project="praxis-works-512919-f5")
+    gee_proj = os.environ.get("GEE_PROJECT")
+    ee.Initialize(project=gee_proj) if gee_proj else ee.Initialize()
     ap_geom = ee.Geometry.Rectangle([-61.60, -15.42, -60.25, -13.52], "EPSG:4326", False)
     s2_ap = (
         ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")

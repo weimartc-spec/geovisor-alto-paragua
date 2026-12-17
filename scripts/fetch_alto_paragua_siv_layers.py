@@ -3,7 +3,7 @@ import json
 import urllib.parse
 import requests
 
-BASE_DIR = r"C:\Users\Weimar\.gemini\antigravity\scratch\geovisor-alto-paragua"
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 CACHE_DIR = os.path.join(BASE_DIR, "scripts", "_cache")
 os.makedirs(CACHE_DIR, exist_ok=True)

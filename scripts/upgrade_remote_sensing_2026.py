@@ -7,9 +7,10 @@ import arcpy
 import ee
 
 arcpy.env.overwriteOutput = True
-ee.Initialize(project="praxis-works-512919-f5")
+gee_proj = os.environ.get("GEE_PROJECT")
+ee.Initialize(project=gee_proj) if gee_proj else ee.Initialize()
 
-BASE_DIR = r"C:\Users\Weimar\.gemini\antigravity\scratch\geovisor-alto-paragua"
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 CACHE_DIR = os.path.join(BASE_DIR, "scripts", "_cache")
 TMP_GDB_DIR = os.path.join(CACHE_DIR, "proc")

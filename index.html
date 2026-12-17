@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Geovisor Alto Paraguá & Chiquitanía — Sistema de Alerta Temprana y Monitoreo Territorial</title>
   <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="img/icon-192.png" />
   <meta name="theme-color" content="#059669" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
@@ -415,7 +416,8 @@
       </button>
       <button class="btn" id="btn-rural-mode" onclick="toggleRuralMode()" title="Desactiva rásters pesados para internet rural débil">📶 Modo Señal Débil</button>
       <button class="btn" onclick="downloadFilteredCSV()">⬇️ CSV (UTC-4)</button>
-      <button class="btn" onclick="downloadFilteredGeoJSON()">⬇️ GeoJSON (SIG)</button>
+      <button class="btn" onclick="downloadFiresGeoJSON()" title="GeoJSON de puntos (compatible con ArcGIS Pro / ArcMap / QGIS)">⬇️ Focos (SIG)</button>
+      <button class="btn" onclick="downloadDesmontesGeoJSON()" title="GeoJSON de polígonos de desmontes (compatible con ArcGIS Pro / ArcMap / QGIS)">⬇️ Desmontes (SIG)</button>
     </div>
   </header>
 
@@ -429,6 +431,11 @@
 
       <!-- PESTAÑA 1: CAPAS Y FILTROS -->
       <div class="tab-pane active" id="tab-layers">
+        <div id="init-error-banner" style="display:none; background:rgba(220,38,38,0.2); border:1px solid #ef4444; border-radius:9px; padding:8px 10px; font-size:11px; color:#fecaca; align-items:center; justify-content:space-between; gap:8px;">
+          <span id="init-error-text">Error cargando datos base.</span>
+          <button class="btn-xs btn-warn" onclick="initGeovisor()">Reintentar</button>
+        </div>
+
         <div class="live-banner">
           <div>
             <strong>📡 Sincronización Satelital y Viento (UTC-4 Bolivia):</strong>
@@ -518,11 +525,11 @@
 
           <div class="layer-item">
             <label class="layer-left">
-              <input type="checkbox" id="chk-agua" onchange="toggleLayer('agua', this.checked)" />
+              <input type="checkbox" id="chk-agua" onchange="toggleLazyLayer('agua', this.checked)" />
               <span class="swatch" style="background:#38bdf8; border:1.5px solid #fff;"></span>
               <span>💧 Fuentes de Agua Brigadas (Atajados/Pozos)</span>
             </label>
-            <span class="badge-count" id="cnt-agua">179</span>
+            <span class="badge-count" id="cnt-agua">Bajo dem.</span>
           </div>
 
           <div class="layer-item">
@@ -545,11 +552,11 @@
 
           <div class="layer-item">
             <label class="layer-left">
-              <input type="checkbox" id="chk-modis" onchange="toggleLayer('modis', this.checked)" />
+              <input type="checkbox" id="chk-modis" onchange="toggleLazyLayer('modis', this.checked)" />
               <span class="swatch" style="background:#ffaa00; border:1px solid #a83800;"></span>
               <span>Focos Activos MODIS (1 km)</span>
             </label>
-            <span class="badge-count" id="cnt-modis">0</span>
+            <span class="badge-count" id="cnt-modis">Bajo dem.</span>
           </div>
 
           <div class="layer-item" style="background:rgba(45, 212, 191, 0.12); border:1px solid rgba(45,212,191,0.3); padding:5px 6px; border-radius:6px; margin:3px 0;">
@@ -572,20 +579,20 @@
 
           <div class="layer-item" style="background:rgba(239, 68, 68, 0.09); padding:5px 6px; border-radius:6px; margin:3px 0;">
             <label class="layer-left">
-              <input type="checkbox" id="chk-quema" onchange="toggleLayer('quema_poly', this.checked)" />
+              <input type="checkbox" id="chk-quema" onchange="toggleLazyLayer('quema_poly', this.checked)" />
               <span class="swatch swatch-rect" style="background:rgba(239, 68, 68, 0.42); border:1.5px solid #fca5a5;"></span>
               <span style="color:#fca5a5; font-weight:600;">🔥 Cicatrices de Incendio 2026 (dNBR SWIR)</span>
             </label>
-            <span class="badge-count" id="cnt-quema">0</span>
+            <span class="badge-count" id="cnt-quema">Bajo dem.</span>
           </div>
 
           <div class="layer-item" style="background:rgba(234, 179, 8, 0.09); padding:5px 6px; border-radius:6px; margin:3px 0;">
             <label class="layer-left">
-              <input type="checkbox" id="chk-ff" onchange="toggleLayer('ff_poly', this.checked)" />
+              <input type="checkbox" id="chk-ff" onchange="toggleLazyLayer('ff_poly', this.checked)" />
               <span class="swatch swatch-rect" style="background:rgba(250, 204, 21, 0.45); border:1.5px solid #fde047;"></span>
               <span style="color:#fde047; font-weight:600;">🤖 Riesgo Predictivo IA (Forest Foresight SIV)</span>
             </label>
-            <span class="badge-count" id="cnt-ff">61</span>
+            <span class="badge-count" id="cnt-ff">Bajo dem.</span>
           </div>
 
           <div class="layer-item">
@@ -680,6 +687,14 @@
               <label>Municipio</label>
               <select id="sel-mun" onchange="applyFilters()">
                 <option value="ALL">Todos los Municipios</option>
+              </select>
+            </div>
+            <div class="filter-row">
+              <label>Ventana Temporal de Focos (FIRMS)</label>
+              <select id="sel-time" onchange="applyFilters()">
+                <option value="ALL" selected>Últimos 7 días (Todos los recientes)</option>
+                <option value="48">Últimas 48 horas</option>
+                <option value="24">Últimas 24 horas (Más activos)</option>
               </select>
             </div>
             <div class="filter-row">
@@ -798,7 +813,6 @@
   <div class="toast-msg" id="toast-msg"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -811,6 +825,21 @@
       zoom: 8,
       preferCanvas: true,
       zoomControl: false
+    });
+
+    // Panes con jerarquía Z estricta para evitar que polígonos bloqueen clics en puntos/alertas
+    const PANE_Z = {
+      rasterPane: 250,
+      territoriosPane: 350,
+      poligonosPane: 410,
+      limitesPane: 440,
+      puntosPane: 520,
+      vientoPane: 580,
+      criticosPane: 640
+    };
+    Object.entries(PANE_Z).forEach(([name, z]) => {
+      const p = map.createPane(name);
+      p.style.zIndex = String(z);
     });
 
     L.control.zoom({ position: 'topright' }).addTo(map);
@@ -826,12 +855,15 @@
       attribution: '&copy; Esri World Topographic Map'
     });
 
+    let activeBaseLayer = baseEsriSat;
+    let prevBaseBeforeRural = baseEsriSat;
     baseEsriSat.addTo(map);
     L.control.layers({
       "Esri Satélite": baseEsriSat,
       "Modo Oscuro Ligero (Señal Débil)": baseDark,
       "Esri Topográfico": baseTopo
     }, null, { position: 'topright' }).addTo(map);
+    map.on('baselayerchange', (e) => { activeBaseLayer = e.layer; });
 
     map.on('mousemove', (e) => {
       document.getElementById('coords-box').textContent =
@@ -853,10 +885,14 @@
     let rawAcum2026 = null;
     let rawViirs = [];
     let rawModis = [];
+    let modisLoaded = false;
     let rawWindFocos = [];
     let currentFilteredViirs = [];
     let currentFilteredModis = [];
     let currentFilteredDesm = [];
+    const fireRecordByUid = new Map();
+    const munLabelMarkers = [];
+    const comLabelMarkers = [];
     let autoRefreshTimer = null;
     let ruralMode = false;
     let globalOpacity = 0.85;
@@ -886,6 +922,43 @@
       comunidades: L.layerGroup().addTo(map),
       brigadas: L.layerGroup().addTo(map)
     };
+
+    function escapeHtml(val) {
+      if (val === null || val === undefined) return '';
+      return String(val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function csvCell(val) {
+      const s = String(val ?? '').replace(/\r?\n/g, ' ').replace(/"/g, '""');
+      return `"${s}"`;
+    }
+
+    function formatTempKandC(tk) {
+      const n = Number(tk);
+      if (!n || isNaN(n)) return 'N/D';
+      const c = (n - 273.15).toFixed(1);
+      return `${n.toFixed(1)} K (${c} °C)`;
+    }
+
+    function updateLabelVisibility() {
+      const z = map.getZoom();
+      const showMun = z <= 9;
+      const showCom = z >= 9;
+      munLabelMarkers.forEach(m => {
+        const el = m.getElement && m.getElement();
+        if (el) el.style.display = showMun ? '' : 'none';
+      });
+      comLabelMarkers.forEach(m => {
+        const el = m.getElement && m.getElement();
+        if (el) el.style.display = showCom ? '' : 'none';
+      });
+    }
+    map.on('zoomend', updateLabelVisibility);
 
     function showToast(msg) {
       const el = document.getElementById('toast-msg');
@@ -1028,12 +1101,13 @@
 
     function findNearestWindForPoint(lat, lon) {
       if (!rawWindFocos || !rawWindFocos.length) return null;
-      let best = null, minD = 999;
+      let best = null, minKm = 9999;
       for (let i = 0; i < rawWindFocos.length; i++) {
         const w = rawWindFocos[i];
-        const d = Math.hypot(lat - w.lat, lon - w.lon);
-        if (d < minD && d <= 0.35) {
-          minD = d;
+        if (Math.abs(lat - w.lat) > 0.45 || Math.abs(lon - w.lon) > 0.45) continue;
+        const { distKm } = haversineKmAndBearing(lat, lon, w.lat, w.lon);
+        if (distKm < minKm && distKm <= 38.0) {
+          minKm = distKm;
           best = w;
         }
       }
@@ -1066,24 +1140,30 @@
              `🗺️ *Ubicación:* ${gmaps}`;
     }
 
-    function sendFireAlertWhatsApp(idx, isModis = false) {
-      const arr = isModis ? currentFilteredModis : currentFilteredViirs;
-      const p = arr[idx];
+    function sendFireAlertWhatsApp(uid) {
+      const p = fireRecordByUid.get(String(uid));
       if (!p) return;
       const msg = buildAlertMessage(p);
-      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
     }
 
-    function copyFireAlertRadio(idx, isModis = false) {
-      const arr = isModis ? currentFilteredModis : currentFilteredViirs;
-      const p = arr[idx];
+    function copyFireAlertRadio(uid) {
+      const p = fireRecordByUid.get(String(uid));
       if (!p) return;
       const near = findNearestCommunity(p.lat, p.lon);
       const w = findNearestWindForPoint(p.lat, p.lon);
       const radioTxt = `ATENCION BRIGADA ${near.name} Y COEM SAN IGNACIO: Se reporta foco satelital de ${p.frp} megavatios ubicado a ${near.distKm} kilometros al ${near.card} de la comunidad ${near.name}. ` +
                        (w ? `Viento actual de ${w.spd} kilometros por hora empujando hacia el ${w.to_card}. ` : '') +
                        `Coordenadas latitud ${p.lat.toFixed(4)}, longitud ${p.lon.toFixed(4)}. Hora Bolivia ${ensureBoliviaTimeOnRecord(p)}.`;
-      navigator.clipboard.writeText(radioTxt).then(() => showToast('📋 Guion para Radio Handy copiado al portapapeles'));
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(radioTxt)
+          .then(() => showToast('📋 Guion para Radio Handy copiado al portapapeles'))
+          .catch(() => {
+            window.prompt('Copia el guion para Radio Handy:', radioTxt);
+          });
+      } else {
+        window.prompt('Copia el guion para Radio Handy:', radioTxt);
+      }
     }
 
     function shareSummaryBulletinWhatsApp() {
@@ -1192,7 +1272,9 @@
           while (true) {
             const url = `${baseUrl}?where=1%3D1&geometry=${encodeURIComponent(bbox)}&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&spatialRel=esriSpatialRelIntersects&outFields=*&resultOffset=${offset}&resultRecordCount=${step}&f=json`;
             const r = await fetch(url);
+            if (!r.ok) throw new Error(`HTTP ${r.status} consultando NASA/Esri FIRMS`);
             const data = await r.json();
+            if (data.error) throw new Error(data.error.message || 'Error en servicio ArcGIS REST');
             const feats = data.features || [];
             all = all.concat(feats);
             if (feats.length < step && !data.exceededTransferLimit) break;
@@ -1279,29 +1361,34 @@
           });
         }
 
-        if (newViirs.length > 0) {
-          rawViirs = newViirs;
-          rawModis = newModis;
-          munGeojsonData.features.forEach(feat => {
-            const m = feat.properties.municipio;
-            feat.properties.focos_viirs = munViirsCounts[m] || 0;
-            feat.properties.focos_modis = munModisCounts[m] || 0;
-            feat.properties.frp_max_mw = munMaxFrp[m] || 0;
-          });
-          renderMunicipios();
-          populateMunicipalityDropdown();
-          applyFilters();
+        rawViirs = newViirs;
+        rawModis = newModis;
+        modisLoaded = true;
+        munGeojsonData.features.forEach(feat => {
+          const m = feat.properties.municipio;
+          feat.properties.focos_viirs = munViirsCounts[m] || 0;
+          feat.properties.focos_modis = munModisCounts[m] || 0;
+          feat.properties.frp_max_mw = munMaxFrp[m] || 0;
+        });
+        renderMunicipios();
+        populateMunicipalityDropdown();
+        applyFilters(true);
+        if (rawViirs.length > 0) {
           await refreshRealtimeWindFromOpenMeteo(rawViirs);
+        } else {
+          rawWindFocos = [];
+          renderWindVectors();
         }
 
         const botNow = nowBoliviaStr();
         statusTxt.textContent = `EN VIVO (${botNow.slice(11)})`;
-        syncLabel.textContent = `Sincronizado ${botNow} • ${rawViirs.length.toLocaleString()} VIIRS + Viento Open-Meteo`;
+        syncLabel.textContent = `Sincronizado ${botNow} • ${rawViirs.length.toLocaleString()} VIIRS / ${rawModis.length.toLocaleString()} MODIS`;
         if (manualClick) showToast('✅ Focos NASA FIRMS y Viento Open-Meteo actualizados en vivo');
       } catch (err) {
         console.warn("Modo respaldo offline activo:", err);
         statusTxt.textContent = "MODO OFFLINE / CACHÉ";
-        syncLabel.textContent = "Operando con datos en caché local (apto sin internet)";
+        syncLabel.textContent = `Operando con respaldo local (${cfgData?.updated_bot || 'caché'})`;
+        if (manualClick) showToast('⚠️ Sin conexión a NASA/Esri; manteniendo respaldo local');
       } finally {
         pill.classList.remove('syncing');
         btn.classList.remove('syncing');
@@ -1318,19 +1405,65 @@
       }
     }
 
-    // Carga ligera bajo demanda para capas pesadas
+    // Carga ligera bajo demanda con manejo robusto de errores offline
+    async function fetchJsonChecked(url) {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`HTTP ${r.status} en ${url}`);
+      return await r.json();
+    }
+
+    async function toggleLazyLayer(key, checked) {
+      const chkIds = { agua: 'chk-agua', modis: 'chk-modis', quema_poly: 'chk-quema', ff_poly: 'chk-ff' };
+      if (!checked) {
+        map.removeLayer(layers[key]);
+        return;
+      }
+      try {
+        if (key === 'agua' && !aguaData) {
+          showToast('⏳ Cargando fuentes de agua...');
+          aguaData = await fetchJsonChecked('data/fuentes_agua_siv.json');
+          renderFuentesAgua();
+        } else if (key === 'modis' && !modisLoaded) {
+          showToast('⏳ Cargando focos MODIS 1 km...');
+          rawModis = await fetchJsonChecked('data/focos_modis.json');
+          modisLoaded = true;
+          applyFilters(true);
+        } else if (key === 'quema_poly' && !quemaGeojsonData) {
+          showToast('⏳ Cargando cicatrices de incendio 2026...');
+          quemaGeojsonData = await fetchJsonChecked('data/cicatrices_quema_2026.json');
+          renderDesmontesAndQuemas();
+        } else if (key === 'ff_poly' && !ffGeojsonData) {
+          showToast('⏳ Cargando riesgo predictivo IA Forest Foresight...');
+          ffGeojsonData = await fetchJsonChecked('data/forest_foresight_siv.json');
+          renderForestForesight();
+        }
+        map.addLayer(layers[key]);
+      } catch (err) {
+        console.warn(`Error cargando capa ${key}:`, err);
+        const chk = document.getElementById(chkIds[key]);
+        if (chk) chk.checked = false;
+        showToast('⚠️ No se pudo cargar esta capa (verifica tu conexión)');
+      }
+    }
+
     async function toggleProgressionLayer(checked) {
       if (!checked) {
         map.removeLayer(layers.prog_pts);
         return;
       }
-      if (!rawAcum2026) {
-        showToast('⏳ Cargando historial de avance 2026...');
-        const r = await fetch('data/focos_acumulados_2026.json');
-        rawAcum2026 = await r.json();
+      try {
+        if (!rawAcum2026) {
+          showToast('⏳ Cargando historial de avance 2026...');
+          rawAcum2026 = await fetchJsonChecked('data/focos_acumulados_2026.json');
+        }
+        map.addLayer(layers.prog_pts);
+        renderProgression2026();
+      } catch (err) {
+        console.warn('Error cargando historial 2026:', err);
+        const chk = document.getElementById('chk-prog-pts');
+        if (chk) chk.checked = false;
+        showToast('⚠️ No se pudo cargar el historial 2026');
       }
-      map.addLayer(layers.prog_pts);
-      renderProgression2026();
     }
 
     async function toggleRainPolyLayer(checked) {
@@ -1338,13 +1471,19 @@
         map.removeLayer(layers.rain_poly);
         return;
       }
-      if (!rainGeojsonData) {
-        showToast('⏳ Cargando polígonos de lluvia GPM...');
-        const r = await fetch('data/zonas_lluvia.json');
-        rainGeojsonData = await r.json();
+      try {
+        if (!rainGeojsonData) {
+          showToast('⏳ Cargando polígonos de lluvia GPM...');
+          rainGeojsonData = await fetchJsonChecked('data/zonas_lluvia.json');
+        }
+        map.addLayer(layers.rain_poly);
+        renderRainZones();
+      } catch (err) {
+        console.warn('Error cargando zonas de lluvia:', err);
+        const chk = document.getElementById('chk-rain-poly');
+        if (chk) chk.checked = false;
+        showToast('⚠️ No se pudieron cargar los polígonos de lluvia');
       }
-      map.addLayer(layers.rain_poly);
-      renderRainZones();
     }
 
     function toggleRasterLayer(key, checked) {
@@ -1364,7 +1503,7 @@
       const rc = cfgMap[key];
       if (!rc) return;
       if (!layers[key]) {
-        layers[key] = L.imageOverlay(rc.url, rc.bounds, { opacity: globalOpacity, interactive: false });
+        layers[key] = L.imageOverlay(rc.url, rc.bounds, { opacity: globalOpacity, interactive: false, pane: 'rasterPane' });
       }
       if (checked) map.addLayer(layers[key]);
       else map.removeLayer(layers[key]);
@@ -1382,13 +1521,17 @@
           const el = document.getElementById(id);
           if (el) el.checked = false;
         });
-        map.removeLayer(baseEsriSat);
+        prevBaseBeforeRural = activeBaseLayer || baseEsriSat;
+        [baseEsriSat, baseTopo, baseDark].forEach(b => { if (map.hasLayer(b)) map.removeLayer(b); });
         baseDark.addTo(map);
+        activeBaseLayer = baseDark;
         showToast('📶 Modo Señal Débil activado: mapa base ligero y rásters desactivados');
       } else {
-        map.removeLayer(baseDark);
-        baseEsriSat.addTo(map);
-        showToast('🛰️ Modo Satelital estándar restaurado');
+        [baseEsriSat, baseTopo, baseDark].forEach(b => { if (map.hasLayer(b)) map.removeLayer(b); });
+        const restore = (prevBaseBeforeRural && prevBaseBeforeRural !== baseDark) ? prevBaseBeforeRural : baseEsriSat;
+        restore.addTo(map);
+        activeBaseLayer = restore;
+        showToast('🛰️ Mapa base estándar restaurado');
       }
     }
 
@@ -1398,8 +1541,15 @@
       ['s2_ap', 's2_rgb', 's2_swir', 'rain_ras'].forEach(k => {
         if (layers[k]) layers[k].setOpacity(globalOpacity);
       });
-      if (rainGeojsonData && map.hasLayer(layers.rain_poly)) {
-        renderRainZones();
+      if (layers.rain_poly) {
+        layers.rain_poly.eachLayer(gj => {
+          if (gj.setStyle) {
+            gj.setStyle((feat) => {
+              const baseOp = { 1: 0.25, 2: 0.35, 3: 0.45, 4: 0.55 }[feat?.properties?.clase] || 0.25;
+              return { fillOpacity: baseOp * globalOpacity };
+            });
+          }
+        });
       }
     }
 
@@ -1413,6 +1563,7 @@
     // Renderizado de capas nuevas Alto Paraguá / SIV
     function renderComunidades() {
       layers.comunidades.clearLayers();
+      comLabelMarkers.length = 0;
       const sel = document.getElementById('sel-comunidad');
       sel.innerHTML = '<option value="">-- Seleccionar Comunidad Indígena (Zoom + Radio 15 km) --</option>';
 
@@ -1425,6 +1576,7 @@
         sel.appendChild(opt);
 
         const m = L.circleMarker([c.lat, c.lon], {
+          pane: 'puntosPane',
           radius: c.es_alto_paragua ? 5.8 : 3.8,
           fillColor: c.es_alto_paragua ? '#10b981' : '#64748b',
           color: c.es_alto_paragua ? '#ecfdf5' : '#cbd5e1',
@@ -1432,32 +1584,35 @@
           fillOpacity: 0.92
         });
         m.bindPopup(`
-          <div class="popup-title" style="color:#34d399;">🏘️ Comunidad: ${c.nombre}</div>
+          <div class="popup-title" style="color:#34d399;">🏘️ Comunidad: ${escapeHtml(c.nombre)}</div>
           <div class="popup-grid">
-            <span class="popup-key">Zona Territorial:</span><span class="popup-val" style="color:#6ee7b7">${c.zona}</span>
-            <span class="popup-key">Municipio:</span><span class="popup-val">${c.municipio}</span>
-            <span class="popup-key">Población / Viviendas:</span><span class="popup-val">${c.poblacion} hab. / ${c.viviendas} viv.</span>
-            <span class="popup-key">Coordenadas:</span><span class="popup-val">${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}</span>
+            <span class="popup-key">Zona Territorial:</span><span class="popup-val" style="color:#6ee7b7">${escapeHtml(c.zona)}</span>
+            <span class="popup-key">Municipio:</span><span class="popup-val">${escapeHtml(c.municipio)}</span>
+            <span class="popup-key">Población / Viviendas:</span><span class="popup-val">${escapeHtml(c.poblacion)} hab. / ${escapeHtml(c.viviendas)} viv.</span>
+            <span class="popup-key">Coordenadas:</span><span class="popup-val">${Number(c.lat).toFixed(4)}, ${Number(c.lon).toFixed(4)}</span>
           </div>
         `);
         layers.comunidades.addLayer(m);
 
         if (c.es_alto_paragua && c.poblacion >= 100) {
           const lbl = L.marker([c.lat, c.lon], {
+            pane: 'puntosPane',
             icon: L.divIcon({
               className: 'com-label',
-              html: c.nombre,
+              html: escapeHtml(c.nombre),
               iconSize: [100, 18],
               iconAnchor: [50, -7]
             }),
             interactive: false
           });
+          comLabelMarkers.push(lbl);
           layers.comunidades.addLayer(lbl);
         }
       });
 
       document.getElementById('cnt-com').textContent = comunidadesList.length;
       document.getElementById('kpi-com').textContent = apCount;
+      updateLabelVisibility();
     }
 
     function flyToSelectedCommunity(idxStr) {
@@ -1488,6 +1643,7 @@
         RESERVA_FORESTAL: { color: '#a3e635', fill: '#65a30d' }
       };
       const lyr = L.geoJSON(territoriosData, {
+        pane: 'territoriosPane',
         style: (feat) => {
           const st = palette[feat.properties.subtipo] || palette.AP_MUNICIPAL;
           return {
@@ -1501,10 +1657,10 @@
         onEachFeature: (feat, l) => {
           const p = feat.properties;
           l.bindPopup(`
-            <div class="popup-title" style="color:#34d399;">🛡️ ${p.nombre}</div>
+            <div class="popup-title" style="color:#34d399;">🛡️ ${escapeHtml(p.nombre)}</div>
             <div class="popup-grid">
-              <span class="popup-key">Categoría:</span><span class="popup-val">${p.categoria}</span>
-              <span class="popup-key">Superficie Ref.:</span><span class="popup-val">${Number(p.area_ha || 0).toLocaleString()} ha</span>
+              <span class="popup-key">Categoría:</span><span class="popup-val">${escapeHtml(p.categoria)}</span>
+              <span class="popup-key">Superficie Ref.:</span><span class="popup-val">${Number(p.area_ha || 0).toLocaleString('es-BO')} ha</span>
             </div>
           `);
         }
@@ -1518,6 +1674,7 @@
       distrito8Bounds = null;
       if (!distrito8Data || !distrito8Data.features || !distrito8Data.features.length) return;
       const lyr = L.geoJSON(distrito8Data, {
+        pane: 'limitesPane',
         style: () => ({
           color: '#00e5ff',
           weight: 2.8,
@@ -1532,7 +1689,7 @@
           l.bindPopup(`
             <div class="popup-title" style="color:#67e8f9;">🗺️ Limite distrito ocho</div>
             <div class="popup-grid">
-              <span class="popup-key">Municipio:</span><span class="popup-val">${p.municipio || 'San Ignacio de Velasco'}</span>
+              <span class="popup-key">Municipio:</span><span class="popup-val">${escapeHtml(p.municipio || 'San Ignacio de Velasco')}</span>
               <span class="popup-key">Superficie:</span><span class="popup-val" style="color:#67e8f9">${haStr} ha (${km2Str} km²)</span>
             </div>
           `);
@@ -1560,13 +1717,14 @@
       aguaData.features.forEach(f => {
         const [lon, lat] = f.geometry.coordinates;
         const m = L.circleMarker([lat, lon], {
+          pane: 'puntosPane',
           radius: 4.2,
           fillColor: '#38bdf8',
           color: '#ffffff',
           weight: 1.2,
           fillOpacity: 0.9
         });
-        m.bindPopup(`<div class="popup-title" style="color:#38bdf8;">💧 ${f.properties.tipo}</div><div class="popup-grid"><span class="popup-key">Uso Brigada:</span><span class="popup-val">Abastecimiento hídrico</span><span class="popup-key">Coord:</span><span class="popup-val">${lat.toFixed(4)}, ${lon.toFixed(4)}</span></div>`);
+        m.bindPopup(() => `<div class="popup-title" style="color:#38bdf8;">💧 ${escapeHtml(f.properties.tipo)}</div><div class="popup-grid"><span class="popup-key">Uso Brigada:</span><span class="popup-val">Abastecimiento hídrico</span><span class="popup-key">Coord:</span><span class="popup-val">${lat.toFixed(4)}, ${lon.toFixed(4)}</span></div>`);
         layers.agua.addLayer(m);
       });
       document.getElementById('cnt-agua').textContent = aguaData.features.length;
@@ -1576,6 +1734,7 @@
       layers.ff_poly.clearLayers();
       if (!ffGeojsonData) return;
       const lyr = L.geoJSON(ffGeojsonData, {
+        pane: 'poligonosPane',
         style: (feat) => {
           const high = feat.properties.nivel === 2;
           return {
@@ -1586,7 +1745,7 @@
           };
         },
         onEachFeature: (feat, l) => {
-          l.bindPopup(`<div class="popup-title" style="color:#fde047;">🤖 Alerta Predictiva Forest Foresight (WWF)</div><div class="popup-grid"><span class="popup-key">Nivel IA:</span><span class="popup-val">${feat.properties.riesgo_ia}</span><span class="popup-key">Horizonte:</span><span class="popup-val">Riesgo próximos 6 meses</span></div>`);
+          l.bindPopup(`<div class="popup-title" style="color:#fde047;">🤖 Alerta Predictiva Forest Foresight (WWF)</div><div class="popup-grid"><span class="popup-key">Nivel IA:</span><span class="popup-val">${escapeHtml(feat.properties.riesgo_ia)}</span><span class="popup-key">Horizonte:</span><span class="popup-val">Riesgo próximos 6 meses</span></div>`);
         }
       });
       layers.ff_poly.addLayer(lyr);
@@ -1612,6 +1771,7 @@
         });
 
         const desmLyr = L.geoJSON({ type: 'FeatureCollection', features: currentFilteredDesm }, {
+          pane: 'poligonosPane',
           style: (feat) => {
             const p = feat.properties;
             const isLey = Boolean(p.alerta_ley1720);
@@ -1629,15 +1789,15 @@
               ? `<span style="color:#facc15;font-weight:800;">⚠️ SÍ (Pequeña Propiedad ≤500 ha sujeta a conversión Ley 1720)</span>`
               : `No aplica / Otra categoría`;
             lyr.bindPopup(`
-              <div class="popup-title" style="color:#f0abfc;">🪓 ${p.tipo}</div>
+              <div class="popup-title" style="color:#f0abfc;">🪓 ${escapeHtml(p.tipo)}</div>
               <div class="popup-grid">
-                <span class="popup-key">Superficie:</span><span class="popup-val" style="color:#fde047">${Number(p.area_ha).toLocaleString()} ha</span>
-                <span class="popup-key">Comunidad Cercana:</span><span class="popup-val" style="color:#6ee7b7">A ${p.dist_com_km ?? '?'} km al ${p.rumbo_com ?? ''} de ${p.comunidad_cercana ?? 'N/D'}</span>
-                <span class="popup-key">Tenencia Catastral:</span><span class="popup-val">${p.tenencia || 'N/D'}</span>
+                <span class="popup-key">Superficie:</span><span class="popup-val" style="color:#fde047">${Number(p.area_ha).toLocaleString('es-BO')} ha</span>
+                <span class="popup-key">Comunidad Cercana:</span><span class="popup-val" style="color:#6ee7b7">A ${escapeHtml(p.dist_com_km ?? '?')} km al ${escapeHtml(p.rumbo_com ?? '')} de ${escapeHtml(p.comunidad_cercana ?? 'N/D')}</span>
+                <span class="popup-key">Tenencia Catastral:</span><span class="popup-val">${escapeHtml(p.tenencia || 'N/D')}</span>
                 <span class="popup-key">Alerta Ley 1720:</span><span class="popup-val">${leyBadge}</span>
-                <span class="popup-key">Área Protegida/TIOC:</span><span class="popup-val">${p.area_protegida || 'Ninguna'}</span>
-                <span class="popup-key">Municipio:</span><span class="popup-val">${p.municipio} (${p.provincia})</span>
-                <span class="popup-key">Criterio Técnico:</span><span class="popup-val">${p.delta_ndvi}</span>
+                <span class="popup-key">Área Protegida/TIOC:</span><span class="popup-val">${escapeHtml(p.area_protegida || 'Ninguna')}</span>
+                <span class="popup-key">Municipio:</span><span class="popup-val">${escapeHtml(p.municipio)} (${escapeHtml(p.provincia)})</span>
+                <span class="popup-key">Criterio Técnico:</span><span class="popup-val">${escapeHtml(p.delta_ndvi)}</span>
               </div>
             `);
           }
@@ -1656,6 +1816,7 @@
           return true;
         });
         const qLyr = L.geoJSON({ type: 'FeatureCollection', features: filtQ }, {
+          pane: 'poligonosPane',
           style: () => ({
             color: '#fca5a5',
             weight: 1.3,
@@ -1666,12 +1827,12 @@
           onEachFeature: (feat, lyr) => {
             const p = feat.properties;
             lyr.bindPopup(`
-              <div class="popup-title" style="color:#fca5a5;">🔥 ${p.tipo}</div>
+              <div class="popup-title" style="color:#fca5a5;">🔥 ${escapeHtml(p.tipo)}</div>
               <div class="popup-grid">
-                <span class="popup-key">Área Afectada:</span><span class="popup-val">${Number(p.area_ha).toLocaleString()} ha</span>
-                <span class="popup-key">Comunidad Cercana:</span><span class="popup-val">A ${p.dist_com_km ?? '?'} km al ${p.rumbo_com ?? ''} de ${p.comunidad_cercana ?? 'N/D'}</span>
-                <span class="popup-key">Tenencia:</span><span class="popup-val">${p.tenencia || 'N/D'}</span>
-                <span class="popup-key">Índice Espectral:</span><span class="popup-val">${p.indice || 'dNBR SWIR'}</span>
+                <span class="popup-key">Área Afectada:</span><span class="popup-val">${Number(p.area_ha).toLocaleString('es-BO')} ha</span>
+                <span class="popup-key">Comunidad Cercana:</span><span class="popup-val">A ${escapeHtml(p.dist_com_km ?? '?')} km al ${escapeHtml(p.rumbo_com ?? '')} de ${escapeHtml(p.comunidad_cercana ?? 'N/D')}</span>
+                <span class="popup-key">Tenencia:</span><span class="popup-val">${escapeHtml(p.tenencia || 'N/D')}</span>
+                <span class="popup-key">Índice Espectral:</span><span class="popup-val">${escapeHtml(p.indice || 'dNBR SWIR')}</span>
               </div>
             `);
           }
@@ -1700,10 +1861,12 @@
 
         const rad = (w.deg_to * Math.PI) / 180.0;
         const lenDeg = 0.042 + Math.min(0.055, (w.spd / 30.0) * 0.055);
+        const cosLat = Math.max(0.2, Math.cos((w.lat * Math.PI) / 180.0));
         const endLat = w.lat + Math.cos(rad) * lenDeg;
-        const endLon = w.lon + Math.sin(rad) * lenDeg;
+        const endLon = w.lon + (Math.sin(rad) * lenDeg) / cosLat;
 
         const line = L.polyline([[w.lat, w.lon], [endLat, endLon]], {
+          pane: 'vientoPane',
           color: arrowColor,
           weight: w.frp >= 50 ? 2.5 : 1.8,
           opacity: 0.92,
@@ -1712,18 +1875,19 @@
 
         const svgArrow = `
           <div style="display:flex; flex-direction:column; align-items:center; transform: translate(-50%, -50%);">
-            <div style="transform: rotate(${w.deg_to}deg); width:22px; height:22px; display:flex; align-items:center; justify-content:center; filter: drop-shadow(0 0 4px rgba(0,0,0,0.85));">
+            <div style="transform: rotate(${Number(w.deg_to) || 0}deg); width:22px; height:22px; display:flex; align-items:center; justify-content:center; filter: drop-shadow(0 0 4px rgba(0,0,0,0.85));">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                 <path d="M12 2L19 21L12 17L5 21L12 2Z" fill="${arrowColor}" stroke="#0f172a" stroke-width="1.6"/>
               </svg>
             </div>
             <span style="background:rgba(15,23,42,0.9); color:${arrowColor}; border:1px solid ${arrowColor}; font-family:'JetBrains Mono',monospace; font-size:9px; font-weight:700; padding:0px 4px; border-radius:4px; white-space:nowrap; margin-top:-2px;">
-              ${w.spd} km/h ${w.to_card}
+              ${escapeHtml(w.spd)} km/h ${escapeHtml(w.to_card)}
             </span>
           </div>
         `;
 
         const marker = L.marker([endLat, endLon], {
+          pane: 'vientoPane',
           icon: L.divIcon({ className: 'wind-arrow-icon', html: svgArrow, iconSize: [58, 32], iconAnchor: [29, 16] })
         });
 
@@ -1731,11 +1895,11 @@
         const popupHtml = `
           <div class="popup-title" style="color:${arrowColor};">💨 Viento en Vivo sobre Foco Activo</div>
           <div class="popup-grid">
-            <span class="popup-key">Velocidad / Ráfagas:</span><span class="popup-val" style="color:${arrowColor}">${w.spd} km/h ${w.gust ? `(ráf. ${w.gust} km/h)` : ''}</span>
-            <span class="popup-key">Empuja el fuego hacia:</span><span class="popup-val" style="color:#fde047">Hacia el ${w.to_card} (${w.deg_to}°)</span>
-            <span class="popup-key">Comunidad cercana:</span><span class="popup-val" style="color:#6ee7b7">A ${near.distKm} km al ${near.card} de ${near.name}</span>
-            <span class="popup-key">Peligro Propagación:</span><span class="popup-val">${w.riesgo}</span>
-            <span class="popup-key">Focos en Cluster:</span><span class="popup-val">${w.cnt} focos (FRP máx: ${w.frp} MW)</span>
+            <span class="popup-key">Velocidad / Ráfagas:</span><span class="popup-val" style="color:${arrowColor}">${escapeHtml(w.spd)} km/h ${w.gust ? `(ráf. ${escapeHtml(w.gust)} km/h)` : ''}</span>
+            <span class="popup-key">Empuja el fuego hacia:</span><span class="popup-val" style="color:#fde047">Hacia el ${escapeHtml(w.to_card)} (${escapeHtml(w.deg_to)}°)</span>
+            <span class="popup-key">Comunidad cercana:</span><span class="popup-val" style="color:#6ee7b7">A ${escapeHtml(near.distKm)} km al ${escapeHtml(near.card)} de ${escapeHtml(near.name)}</span>
+            <span class="popup-key">Peligro Propagación:</span><span class="popup-val">${escapeHtml(w.riesgo)}</span>
+            <span class="popup-key">Focos en Cluster:</span><span class="popup-val">${escapeHtml(w.cnt)} focos (FRP máx: ${escapeHtml(w.frp)} MW)</span>
             <span class="popup-key">Fuente Meteo:</span><span class="popup-val">Open-Meteo GFS/IFS En Vivo</span>
           </div>
         `;
@@ -1766,6 +1930,7 @@
         return true;
       });
       const rainLayer = L.geoJSON({ type: 'FeatureCollection', features: feats }, {
+        pane: 'poligonosPane',
         style: (feat) => {
           const c = colorByClass[feat.properties.clase] || colorByClass[1];
           return {
@@ -1777,7 +1942,7 @@
         },
         onEachFeature: (feat, lyr) => {
           const p = feat.properties;
-          lyr.bindPopup(`<div class="popup-title" style="color:#38bdf8;">🌧️ Lluvia Activa (${p.nivel})</div><div class="popup-grid"><span class="popup-key">Acumulado GPM:</span><span class="popup-val">${p.rango_mm}</span><span class="popup-key">Municipio:</span><span class="popup-val">${p.municipio}</span><span class="popup-key">Superficie:</span><span class="popup-val">${Number(p.area_ha).toLocaleString()} ha</span></div>`);
+          lyr.bindPopup(`<div class="popup-title" style="color:#38bdf8;">🌧️ Lluvia Activa (${escapeHtml(p.nivel)})</div><div class="popup-grid"><span class="popup-key">Acumulado GPM:</span><span class="popup-val">${escapeHtml(p.rango_mm)}</span><span class="popup-key">Municipio:</span><span class="popup-val">${escapeHtml(p.municipio)}</span><span class="popup-key">Superficie:</span><span class="popup-val">${Number(p.area_ha).toLocaleString('es-BO')} ha</span></div>`);
         }
       });
       layers.rain_poly.addLayer(rainLayer);
@@ -1796,8 +1961,8 @@
         if (mun !== 'ALL' && p.mun !== mun) return;
         cnt++;
         const c = colors[p.c] || '#f97316';
-        const m = L.circleMarker([p.lat, p.lon], { radius: 3.6, fillColor: c, color: '#0f172a', weight: 0.6, fillOpacity: 0.85 });
-        m.bindPopup(`<div class="popup-title" style="color:${c};">🧭 Historial Fuego 2026</div><div class="popup-grid"><span class="popup-key">Fecha:</span><span class="popup-val">${p.dt}</span><span class="popup-key">Municipio:</span><span class="popup-val">${p.mun}</span><span class="popup-key">Temp. Brillo:</span><span class="popup-val">${p.tk} K</span></div>`);
+        const m = L.circleMarker([p.lat, p.lon], { pane: 'puntosPane', radius: 3.6, fillColor: c, color: '#0f172a', weight: 0.6, fillOpacity: 0.85 });
+        m.bindPopup(() => `<div class="popup-title" style="color:${c};">🧭 Historial Fuego 2026</div><div class="popup-grid"><span class="popup-key">Fecha:</span><span class="popup-val">${escapeHtml(p.dt)}</span><span class="popup-key">Municipio:</span><span class="popup-val">${escapeHtml(p.mun)}</span><span class="popup-key">Temp. Brillo:</span><span class="popup-val">${formatTempKandC(p.tk)}</span></div>`);
         layers.prog_pts.addLayer(m);
       });
       document.getElementById('cnt-prog2026').textContent = cnt.toLocaleString();
@@ -1805,7 +1970,9 @@
 
     function renderMunicipios() {
       layers.mun.clearLayers();
+      munLabelMarkers.length = 0;
       const geoLayer = L.geoJSON(munGeojsonData, {
+        pane: 'limitesPane',
         style: (feat) => ({
           color: feat.properties.municipio === 'San Ignacio de Velasco' ? '#34d399' : '#ffff73',
           weight: feat.properties.municipio === 'San Ignacio de Velasco' ? 2.6 : 1.6,
@@ -1816,27 +1983,31 @@
           const p = feature.properties;
           munBoundsByName[p.municipio] = layer.getBounds();
           layer.bindPopup(`
-            <div class="popup-title">🏛️ Municipio: ${p.municipio}</div>
+            <div class="popup-title">🏛️ Municipio: ${escapeHtml(p.municipio)}</div>
             <div class="popup-grid">
-              <span class="popup-key">Provincia:</span><span class="popup-val">${p.provincia}</span>
-              <span class="popup-key">Superficie:</span><span class="popup-val">${Number(p.hectareas).toLocaleString()} ha</span>
-              <span class="popup-key">Focos VIIRS (375m):</span><span class="popup-val" style="color:#ff7b00">${p.focos_viirs.toLocaleString()}</span>
-              <span class="popup-key">FRP Máximo:</span><span class="popup-val" style="color:#ff2a4b">${p.frp_max_mw} MW</span>
+              <span class="popup-key">Provincia:</span><span class="popup-val">${escapeHtml(p.provincia)}</span>
+              <span class="popup-key">Superficie:</span><span class="popup-val">${Number(p.hectareas).toLocaleString('es-BO')} ha</span>
+              <span class="popup-key">Focos VIIRS (375m):</span><span class="popup-val" style="color:#ff7b00">${Number(p.focos_viirs || 0).toLocaleString('es-BO')}</span>
+              <span class="popup-key">FRP Máximo:</span><span class="popup-val" style="color:#ff2a4b">${escapeHtml(p.frp_max_mw)} MW</span>
             </div>
           `);
           const center = layer.getBounds().getCenter();
-          layers.mun.addLayer(L.marker(center, {
+          const lbl = L.marker(center, {
+            pane: 'limitesPane',
             icon: L.divIcon({
               className: 'mun-label',
-              html: `${p.municipio}<br><span style="color:#ff9e44">(${p.focos_viirs} focos)</span>`,
+              html: `${escapeHtml(p.municipio)}<br><span style="color:#ff9e44">(${Number(p.focos_viirs || 0)} focos)</span>`,
               iconSize: [120, 30],
               iconAnchor: [60, 15]
             }),
             interactive: false
-          }));
+          });
+          munLabelMarkers.push(lbl);
+          layers.mun.addLayer(lbl);
         }
       });
       layers.mun.addLayer(geoLayer);
+      updateLabelVisibility();
     }
 
     // Corrección: al cambiar Provincia filtra el selector de Municipios y el Ranking
@@ -1886,8 +2057,8 @@
         };
         div.innerHTML = `
           <div class="mun-row-top">
-            <span>${m.municipio} <small style="color:#94a3b8;font-weight:400;">(${m.provincia})</small></span>
-            <span style="color:#ff7b00;font-family:'JetBrains Mono',monospace;">${m.focos_viirs}</span>
+            <span>${escapeHtml(m.municipio)} <small style="color:#94a3b8;font-weight:400;">(${escapeHtml(m.provincia)})</small></span>
+            <span style="color:#ff7b00;font-family:'JetBrains Mono',monospace;">${Number(m.focos_viirs || 0)}</span>
           </div>
           <div class="mun-bar-bg"><div class="mun-bar-fill" style="width:${pct}%"></div></div>
         `;
@@ -1895,32 +2066,38 @@
       });
     }
 
-    function buildPointPopup(p, sensorTitle, idx, isModis) {
+    function buildPointPopup(p, sensorTitle, uid) {
       const botTime = ensureBoliviaTimeOnRecord(p);
       const near = findNearestCommunity(p.lat, p.lon);
       const w = findNearestWindForPoint(p.lat, p.lon);
+      const ageTxt = (p.hrs !== undefined && p.hrs !== null && p.hrs !== '') ? ` (hace ${Number(p.hrs)} h)` : '';
+      const confTxt = p.conf ? String(p.conf) : 'N/D';
+      const safeUid = escapeHtml(uid);
       return `
-        <div class="popup-title">${sensorTitle}</div>
+        <div class="popup-title">${escapeHtml(sensorTitle)}</div>
         <div class="popup-grid">
-          <span class="popup-key">Comunidad Cercana:</span><span class="popup-val" style="color:#6ee7b7">A ${near.distKm} km al ${near.card} de ${near.name}</span>
-          <span class="popup-key">Hora Bolivia (UTC-4):</span><span class="popup-val" style="color:#fde047">${botTime}</span>
-          <span class="popup-key">Municipio:</span><span class="popup-val">${p.mun} (${p.prov})</span>
-          <span class="popup-key">Potencia (FRP):</span><span class="popup-val" style="color:#ff4d4d">${p.frp} MW (${p.int})</span>
-          ${w ? `<span class="popup-key">Viento en Vivo:</span><span class="popup-val" style="color:#2dd4bf">${w.spd} km/h hacia ${w.to_card}</span>` : ''}
-          <span class="popup-key">Satélite / Temp:</span><span class="popup-val">${p.sat} • ${p.tk} K</span>
-          <span class="popup-key">Coordenadas:</span><span class="popup-val">${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</span>
+          <span class="popup-key">Comunidad Cercana:</span><span class="popup-val" style="color:#6ee7b7">A ${escapeHtml(near.distKm)} km al ${escapeHtml(near.card)} de ${escapeHtml(near.name)}</span>
+          <span class="popup-key">Hora Bolivia (UTC-4):</span><span class="popup-val" style="color:#fde047">${escapeHtml(botTime)}${escapeHtml(ageTxt)}</span>
+          <span class="popup-key">Municipio:</span><span class="popup-val">${escapeHtml(p.mun)} (${escapeHtml(p.prov)})</span>
+          <span class="popup-key">Potencia (FRP):</span><span class="popup-val" style="color:#ff4d4d">${escapeHtml(p.frp)} MW (${escapeHtml(p.int)})</span>
+          <span class="popup-key">Confianza / Satélite:</span><span class="popup-val">${escapeHtml(confTxt)} • ${escapeHtml(p.sat)}</span>
+          <span class="popup-key">Temp. Brillo:</span><span class="popup-val">${formatTempKandC(p.tk)}</span>
+          ${w ? `<span class="popup-key">Viento en Vivo:</span><span class="popup-val" style="color:#2dd4bf">${escapeHtml(w.spd)} km/h hacia ${escapeHtml(w.to_card)}</span>` : ''}
+          <span class="popup-key">Coordenadas:</span><span class="popup-val">${Number(p.lat).toFixed(4)}, ${Number(p.lon).toFixed(4)}</span>
         </div>
         <div class="alert-actions" style="margin-top:8px;">
-          <button class="btn-xs btn-wa" onclick="sendFireAlertWhatsApp(${idx}, ${isModis})">📲 Alerta WhatsApp</button>
-          <button class="btn-xs btn-copy" onclick="copyFireAlertRadio(${idx}, ${isModis})">📋 Guion Radio Handy</button>
+          <button class="btn-xs btn-wa" onclick="sendFireAlertWhatsApp('${safeUid}')">📲 Alerta WhatsApp</button>
+          <button class="btn-xs btn-copy" onclick="copyFireAlertRadio('${safeUid}')">📋 Guion Radio Handy</button>
         </div>
       `;
     }
 
-    function applyFilters() {
+    function applyFilters(skipZoom = false) {
       const prov = document.getElementById('sel-prov').value;
       const mun = document.getElementById('sel-mun').value;
       const intens = document.getElementById('sel-int').value;
+      const timeWin = document.getElementById('sel-time') ? document.getElementById('sel-time').value : 'ALL';
+      const maxHrs = timeWin === 'ALL' ? Infinity : Number(timeWin);
 
       renderRanking();
       renderDesmontesAndQuemas();
@@ -1932,6 +2109,7 @@
         if (prov !== 'ALL' && p.prov !== prov) return false;
         if (mun !== 'ALL' && p.mun !== mun) return false;
         if (intens !== 'ALL' && p.int !== intens) return false;
+        if (maxHrs !== Infinity && Number(p.hrs ?? 999) > maxHrs) return false;
         return true;
       });
 
@@ -1939,35 +2117,51 @@
         if (prov !== 'ALL' && p.prov !== prov) return false;
         if (mun !== 'ALL' && p.mun !== mun) return false;
         if (intens !== 'ALL' && p.int !== intens) return false;
+        if (maxHrs !== Infinity && Number(p.hrs ?? 999) > maxHrs) return false;
         return true;
       });
 
       const filteredCrit = [];
+      fireRecordByUid.clear();
       layers.viirs.clearLayers();
       layers.modis.clearLayers();
       layers.crit.clearLayers();
 
       currentFilteredModis.forEach((p, idx) => {
+        const uid = `M_${idx}`;
+        p._uid = uid;
+        fireRecordByUid.set(uid, p);
         const m = L.circleMarker([p.lat, p.lon], {
+          pane: 'puntosPane',
           radius: 4.3, fillColor: '#ffaa00', color: '#7c2d12', weight: 1, fillOpacity: 0.85
         });
-        m.bindPopup(() => buildPointPopup(p, 'MODIS 1km (Aqua/Terra)', idx, true));
+        m.bindPopup(() => buildPointPopup(p, 'MODIS 1km (Aqua/Terra)', uid));
         layers.modis.addLayer(m);
       });
 
       currentFilteredViirs.forEach((p, idx) => {
+        const uid = `V_${idx}`;
+        p._uid = uid;
+        fireRecordByUid.set(uid, p);
+        const isRecent24 = Number(p.hrs ?? 999) <= 24;
         const m = L.circleMarker([p.lat, p.lon], {
-          radius: 4.0, fillColor: '#ff5500', color: '#450a0a', weight: 0.8, fillOpacity: 0.85
+          pane: 'puntosPane',
+          radius: isRecent24 ? 4.4 : 3.7,
+          fillColor: isRecent24 ? '#ff3b00' : '#ff7b00',
+          color: '#450a0a',
+          weight: 0.8,
+          fillOpacity: isRecent24 ? 0.92 : 0.72
         });
-        m.bindPopup(() => buildPointPopup(p, 'VIIRS 375m (S-NPP / NOAA)', idx, false));
+        m.bindPopup(() => buildPointPopup(p, 'VIIRS 375m (S-NPP / NOAA)', uid));
         layers.viirs.addLayer(m);
 
         if (p.frp >= 50.0) {
-          filteredCrit.push({ p, idx });
+          filteredCrit.push({ p, uid });
           const mc = L.circleMarker([p.lat, p.lon], {
+            pane: 'criticosPane',
             radius: 7.5, fillColor: '#ff0033', color: '#ffff00', weight: 2.0, fillOpacity: 0.95
           });
-          mc.bindPopup(() => buildPointPopup(p, '🔥 INCENDIO CRÍTICO (VIIRS 375m)', idx, false));
+          mc.bindPopup(() => buildPointPopup(p, '🔥 INCENDIO CRÍTICO (VIIRS 375m)', uid));
           layers.crit.addLayer(mc);
         }
       });
@@ -1975,12 +2169,14 @@
       document.getElementById('kpi-viirs').textContent = currentFilteredViirs.length.toLocaleString();
       document.getElementById('kpi-crit').textContent = filteredCrit.length.toLocaleString();
       document.getElementById('cnt-viirs').textContent = currentFilteredViirs.length.toLocaleString();
-      document.getElementById('cnt-modis').textContent = currentFilteredModis.length.toLocaleString();
+      if (modisLoaded) {
+        document.getElementById('cnt-modis').textContent = currentFilteredModis.length.toLocaleString();
+      }
       document.getElementById('cnt-crit').textContent = filteredCrit.length.toLocaleString();
 
       renderCommunityAlerts();
 
-      if (mun !== 'ALL' && munBoundsByName[mun]) {
+      if (!skipZoom && mun !== 'ALL' && munBoundsByName[mun]) {
         map.flyToBounds(munBoundsByName[mun], { padding: [25, 25], duration: 1.0 });
       }
     }
@@ -1991,10 +2187,10 @@
       const container = document.getElementById('alerts-list');
       const nearAlerts = [];
 
-      currentFilteredViirs.forEach((p, idx) => {
+      currentFilteredViirs.forEach((p) => {
         const near = findNearestCommunity(p.lat, p.lon);
         if (near.distKm <= maxDist) {
-          nearAlerts.push({ p, idx, near, w: findNearestWindForPoint(p.lat, p.lon) });
+          nearAlerts.push({ p, uid: p._uid, near, w: findNearestWindForPoint(p.lat, p.lon) });
         }
       });
 
@@ -2002,24 +2198,24 @@
       document.getElementById('alert-badge-cnt').textContent = nearAlerts.length;
 
       if (!nearAlerts.length) {
-        container.innerHTML = `<div style="font-size:11.5px; color:#94a3b8; padding:10px; text-align:center;">Sin focos activos dentro de ${maxDist} km de las comunidades con el filtro actual.</div>`;
+        container.innerHTML = `<div style="font-size:11.5px; color:#94a3b8; padding:10px; text-align:center;">Sin focos activos dentro de ${escapeHtml(maxDist)} km de las comunidades con el filtro actual.</div>`;
         return;
       }
 
       container.innerHTML = nearAlerts.slice(0, 30).map(item => `
         <div class="alert-card" style="border-left-color:${item.p.frp >= 50 ? '#ef4444' : '#f97316'}">
           <div style="display:flex; justify-content:space-between; font-weight:700;">
-            <span style="color:#fde047;">${item.near.isAP ? '🌿 [D-8 AP] ' : ''}${item.near.name}</span>
-            <span style="color:#ff7b00;">${item.near.distKm} km (${item.near.card})</span>
+            <span style="color:#fde047;">${item.near.isAP ? '🌿 [D-8 AP] ' : ''}${escapeHtml(item.near.name)}</span>
+            <span style="color:#ff7b00;">${escapeHtml(item.near.distKm)} km (${escapeHtml(item.near.card)})</span>
           </div>
           <div style="color:#cbd5e1; font-size:11px;">
-            FRP: <strong>${item.p.frp} MW</strong> • ${ensureBoliviaTimeOnRecord(item.p)}
-            ${item.w ? `<br>💨 Viento: <strong>${item.w.spd} km/h hacia ${item.w.to_card}</strong>` : ''}
+            FRP: <strong>${escapeHtml(item.p.frp)} MW</strong> • ${escapeHtml(ensureBoliviaTimeOnRecord(item.p))}
+            ${item.w ? `<br>💨 Viento: <strong>${escapeHtml(item.w.spd)} km/h hacia ${escapeHtml(item.w.to_card)}</strong>` : ''}
           </div>
           <div class="alert-actions">
-            <button class="btn-xs btn-wa" onclick="sendFireAlertWhatsApp(${item.idx}, false)">📲 WhatsApp</button>
-            <button class="btn-xs btn-copy" onclick="copyFireAlertRadio(${item.idx}, false)">📋 Radio Handy</button>
-            <button class="btn-xs btn-zoom" onclick="map.flyTo([${item.p.lat}, ${item.p.lon}], 12)">🔍 Ver</button>
+            <button class="btn-xs btn-wa" onclick="sendFireAlertWhatsApp('${escapeHtml(item.uid)}')">📲 WhatsApp</button>
+            <button class="btn-xs btn-copy" onclick="copyFireAlertRadio('${escapeHtml(item.uid)}')">📋 Radio Handy</button>
+            <button class="btn-xs btn-zoom" onclick="map.flyTo([${Number(item.p.lat)}, ${Number(item.p.lon)}], 12)">🔍 Ver</button>
           </div>
         </div>
       `).join('');
@@ -2041,17 +2237,18 @@
       const uiList = document.getElementById('brigade-list');
       uiList.innerHTML = '';
 
-      list.forEach((r, i) => {
+      list.forEach((r) => {
         const m = L.circleMarker([r.lat, r.lon], {
+          pane: 'criticosPane',
           radius: 7, fillColor: '#06b6d4', color: '#ffffff', weight: 2, fillOpacity: 0.95
         });
         m.bindPopup(`
           <div class="popup-title" style="color:#38bdf8;">📝 Verificación Brigada Comunitaria</div>
           <div class="popup-grid">
-            <span class="popup-key">Tipo:</span><span class="popup-val">${r.tipo}</span>
-            <span class="popup-key">Brigada/Comunidad:</span><span class="popup-val">${r.comunidad}</span>
-            <span class="popup-key">Hora Bolivia:</span><span class="popup-val">${r.fecha_bot}</span>
-            <span class="popup-key">Observación:</span><span class="popup-val">${r.obs || '-'}</span>
+            <span class="popup-key">Tipo:</span><span class="popup-val">${escapeHtml(r.tipo)}</span>
+            <span class="popup-key">Brigada/Comunidad:</span><span class="popup-val">${escapeHtml(r.comunidad)}</span>
+            <span class="popup-key">Hora Bolivia:</span><span class="popup-val">${escapeHtml(r.fecha_bot)}</span>
+            <span class="popup-key">Observación:</span><span class="popup-val">${escapeHtml(r.obs || '-')}</span>
           </div>
         `);
         layers.brigadas.addLayer(m);
@@ -2059,7 +2256,7 @@
         const item = document.createElement('div');
         item.className = 'alert-card';
         item.style.borderLeftColor = '#38bdf8';
-        item.innerHTML = `<div style="display:flex;justify-content:space-between;"><strong>${r.tipo}</strong><small>${r.fecha_bot.slice(5,16)}</small></div><div style="font-size:10.5px;color:#cbd5e1;">${r.comunidad} • ${r.obs || 'Sin nota'}</div>`;
+        item.innerHTML = `<div style="display:flex;justify-content:space-between;"><strong>${escapeHtml(r.tipo)}</strong><small>${escapeHtml((r.fecha_bot || '').slice(5,16))}</small></div><div style="font-size:10.5px;color:#cbd5e1;">${escapeHtml(r.comunidad)} • ${escapeHtml(r.obs || 'Sin nota')}</div>`;
         item.onclick = () => map.flyTo([r.lat, r.lon], 13);
         uiList.appendChild(item);
       });
@@ -2151,12 +2348,12 @@
       triggerBlobDownload(JSON.stringify(gj, null, 2), 'Verificacion_Brigadas_Alto_Paragua.geojson', 'application/geo+json');
     }
 
-    // Vistas y Descargas Corregidas (Respetan filtros activos + Hora Bolivia UTC-4 + Comunidad cercana)
+    // Vistas y Descargas Corregidas (Respetan filtros activos + Hora Bolivia UTC-4 + GeoJSON válido por geometría)
     function focusAltoParagua() {
       document.getElementById('sel-prov').value = 'Velasco';
       populateMunicipalityDropdown(false);
       document.getElementById('sel-mun').value = 'San Ignacio de Velasco';
-      applyFilters();
+      applyFilters(true);
       if (distrito8Bounds && distrito8Bounds.isValid()) {
         map.flyToBounds(distrito8Bounds, { padding: [30, 30], duration: 1.3 });
       } else {
@@ -2173,8 +2370,12 @@
       document.getElementById('sel-prov').value = 'ALL';
       populateMunicipalityDropdown(true);
       document.getElementById('sel-int').value = 'ALL';
+      const selTime = document.getElementById('sel-time');
+      if (selTime) selTime.value = 'ALL';
+      const selCom = document.getElementById('sel-comunidad');
+      if (selCom) selCom.value = '';
       if (communityCircle) { map.removeLayer(communityCircle); communityCircle = null; }
-      applyFilters();
+      applyFilters(true);
       zoomToChiquitania();
     }
 
@@ -2189,59 +2390,98 @@
     }
 
     function downloadFilteredCSV() {
-      const rows = ['SENSOR,SATELITE,FECHA_HORA_BOLIVIA_UTC4,MUNICIPIO,PROVINCIA,COMUNIDAD_CERCANA,DIST_COM_KM,RUMBO,FRP_MW,TEMP_K,INTENSIDAD,LATITUD,LONGITUD'];
-      currentFilteredViirs.forEach(p => {
-        const n = findNearestCommunity(p.lat, p.lon);
-        rows.push(`VIIRS,${p.sat},"${ensureBoliviaTimeOnRecord(p)}","${p.mun}","${p.prov}","${n.name}",${n.distKm},${n.card},${p.frp},${p.tk},"${p.int}",${p.lat},${p.lon}`);
-      });
-      currentFilteredModis.forEach(p => {
-        const n = findNearestCommunity(p.lat, p.lon);
-        rows.push(`MODIS,${p.sat},"${ensureBoliviaTimeOnRecord(p)}","${p.mun}","${p.prov}","${n.name}",${n.distKm},${n.card},${p.frp},${p.tk},"${p.int}",${p.lat},${p.lon}`);
-      });
+      const rows = ['SENSOR,SATELITE,FECHA_HORA_BOLIVIA_UTC4,ANTIGUEDAD_HRS,CONFIANZA,MUNICIPIO,PROVINCIA,COMUNIDAD_CERCANA,DIST_COM_KM,RUMBO,FRP_MW,TEMP_K,TEMP_C,INTENSIDAD,LATITUD,LONGITUD'];
+      const appendRows = (arr, sensor) => {
+        arr.forEach(p => {
+          const n = findNearestCommunity(p.lat, p.lon);
+          const tempC = p.tk ? (Number(p.tk) - 273.15).toFixed(1) : '';
+          rows.push([
+            sensor,
+            csvCell(p.sat),
+            csvCell(ensureBoliviaTimeOnRecord(p)),
+            Number(p.hrs ?? 0),
+            csvCell(p.conf || ''),
+            csvCell(p.mun),
+            csvCell(p.prov),
+            csvCell(n.name),
+            n.distKm,
+            csvCell(n.card),
+            p.frp,
+            p.tk,
+            tempC,
+            csvCell(p.int),
+            p.lat,
+            p.lon
+          ].join(','));
+        });
+      };
+      appendRows(currentFilteredViirs, 'VIIRS');
+      appendRows(currentFilteredModis, 'MODIS');
       triggerBlobDownload('\uFEFF' + rows.join('\n'), 'Alertas_Focos_Filtrados_HoraBolivia.csv', 'text/csv;charset=utf-8;');
       showToast(`⬇️ Exportados ${currentFilteredViirs.length + currentFilteredModis.length} focos filtrados en Hora Bolivia (UTC-4)`);
     }
 
-    function downloadFilteredGeoJSON() {
+    function downloadFiresGeoJSON() {
       const feats = [];
-      currentFilteredViirs.forEach(p => {
-        const n = findNearestCommunity(p.lat, p.lon);
-        feats.push({
-          type: 'Feature',
-          properties: {
-            CAPA: 'FOCO_VIIRS_375M',
-            FECHA_BOT: ensureBoliviaTimeOnRecord(p),
-            MUNICIPIO: p.mun,
-            PROVINCIA: p.prov,
-            COMUNIDAD: n.name,
-            DIST_KM: n.distKm,
-            RUMBO: n.card,
-            FRP_MW: p.frp,
-            INTENSIDAD: p.int
-          },
-          geometry: { type: 'Point', coordinates: [p.lon, p.lat] }
+      const pushPoints = (arr, capaName) => {
+        arr.forEach(p => {
+          const n = findNearestCommunity(p.lat, p.lon);
+          feats.push({
+            type: 'Feature',
+            properties: {
+              CAPA: capaName,
+              SATELITE: p.sat,
+              FECHA_BOT: ensureBoliviaTimeOnRecord(p),
+              ANTIG_HRS: Number(p.hrs ?? 0),
+              CONFIANZA: String(p.conf || ''),
+              MUNICIPIO: p.mun,
+              PROVINCIA: p.prov,
+              COMUNIDAD: n.name,
+              DIST_KM: n.distKm,
+              RUMBO: n.card,
+              FRP_MW: p.frp,
+              TEMP_C: p.tk ? Number((Number(p.tk) - 273.15).toFixed(1)) : null,
+              INTENSIDAD: p.int
+            },
+            geometry: { type: 'Point', coordinates: [p.lon, p.lat] }
+          });
         });
-      });
-      currentFilteredDesm.forEach(f => feats.push(f));
-      triggerBlobDownload(JSON.stringify({ type: 'FeatureCollection', features: feats }), 'Datos_SIG_AltoParagua_Filtrados.geojson', 'application/geo+json');
-      showToast('⬇️ Exportado GeoJSON compatible con ArcGIS Pro y QGIS');
+      };
+      pushPoints(currentFilteredViirs, 'FOCO_VIIRS_375M');
+      pushPoints(currentFilteredModis, 'FOCO_MODIS_1KM');
+      if (!feats.length) {
+        showToast('⚠️ No hay focos con el filtro actual para exportar');
+        return;
+      }
+      triggerBlobDownload(JSON.stringify({ type: 'FeatureCollection', features: feats }), 'Focos_AltoParagua_Puntos_WGS84.geojson', 'application/geo+json');
+      showToast(`⬇️ Exportados ${feats.length} focos (Puntos) válidos para ArcGIS Pro / ArcMap / QGIS`);
+    }
+
+    function downloadDesmontesGeoJSON() {
+      if (!currentFilteredDesm.length) {
+        showToast('⚠️ No hay polígonos de desmonte con el filtro actual');
+        return;
+      }
+      triggerBlobDownload(JSON.stringify({ type: 'FeatureCollection', features: currentFilteredDesm }), 'Desmontes_2026_AltoParagua_Poligonos_WGS84.geojson', 'application/geo+json');
+      showToast(`⬇️ Exportados ${currentFilteredDesm.length} polígonos de desmonte válidos para ArcGIS Pro / ArcMap / QGIS`);
     }
 
     async function initGeovisor() {
+      const errBanner = document.getElementById('init-error-banner');
+      const errText = document.getElementById('init-error-text');
+      if (errBanner) errBanner.style.display = 'none';
+
       try {
-        const [cfg, munGj, comGj, terrGj, dist8Gj, aguaGj, desmGj, quemaGj, ffGj, viirsArr, modisArr, windArr] = await Promise.all([
-          fetch('data/config.json').then(r => r.json()),
-          fetch('data/municipios_chiquitania.json').then(r => r.json()),
-          fetch('data/comunidades_siv.json').then(r => r.json()),
-          fetch('data/territorios_protegidos_siv.json').then(r => r.json()),
-          fetch('data/limite_distrito_ocho.json').then(r => r.json()).catch(() => null),
-          fetch('data/fuentes_agua_siv.json').then(r => r.json()),
-          fetch('data/desmontes_2026.json').then(r => r.json()),
-          fetch('data/cicatrices_quema_2026.json').then(r => r.json()).catch(() => ({ type: 'FeatureCollection', features: [] })),
-          fetch('data/forest_foresight_siv.json').then(r => r.json()),
-          fetch('data/focos_viirs.json').then(r => r.json()),
-          fetch('data/focos_modis.json').then(r => r.json()),
-          fetch('data/viento_focos.json').then(r => r.json())
+        // Solo descargar capas encendidas por defecto (las demás se cargan bajo demanda)
+        const [cfg, munGj, comGj, terrGj, dist8Gj, desmGj, viirsArr, windArr] = await Promise.all([
+          fetchJsonChecked('data/config.json'),
+          fetchJsonChecked('data/municipios_chiquitania.json'),
+          fetchJsonChecked('data/comunidades_siv.json'),
+          fetchJsonChecked('data/territorios_protegidos_siv.json'),
+          fetchJsonChecked('data/limite_distrito_ocho.json').catch(() => null),
+          fetchJsonChecked('data/desmontes_2026.json'),
+          fetchJsonChecked('data/focos_viirs.json'),
+          fetchJsonChecked('data/viento_focos.json')
         ]);
 
         cfgData = cfg;
@@ -2254,28 +2494,32 @@
         comunidadesList = (comGj.features || []).map(f => f.properties);
         territoriosData = terrGj;
         distrito8Data = dist8Gj;
-        aguaData = aguaGj;
         desmGeojsonData = desmGj;
-        quemaGeojsonData = quemaGj;
-        ffGeojsonData = ffGj;
         rawViirs = viirsArr;
-        rawModis = modisArr;
         rawWindFocos = windArr;
+
+        if (cfg.total_modis !== undefined) document.getElementById('cnt-modis').textContent = `${cfg.total_modis}`;
+        if (cfg.total_cicatrices_quema_2026 !== undefined) document.getElementById('cnt-quema').textContent = `${cfg.total_cicatrices_quema_2026}`;
+        if (cfg.total_acumulados_2026 !== undefined) document.getElementById('cnt-prog2026').textContent = `${(cfg.total_acumulados_2026 / 1000).toFixed(1)}k`;
 
         renderComunidades();
         renderTerritoriosProtegidos();
         renderDistrito8();
-        renderFuentesAgua();
-        renderForestForesight();
         renderMunicipios();
         populateMunicipalityDropdown(true);
         renderBrigadeReports();
-        applyFilters();
+        applyFilters(true);
 
         fetchRealtimeFiresFromNASA(false);
         toggleAutoRefresh(true);
       } catch (err) {
         console.error('Error inicializando geovisor:', err);
+        document.getElementById('live-status-text').textContent = 'ERROR DE CARGA';
+        document.getElementById('last-sync-label').textContent = 'No se pudieron cargar las capas base.';
+        if (errBanner && errText) {
+          errText.textContent = `⚠️ Error cargando datos base: ${err.message || err}`;
+          errBanner.style.display = 'flex';
+        }
       }
     }
 

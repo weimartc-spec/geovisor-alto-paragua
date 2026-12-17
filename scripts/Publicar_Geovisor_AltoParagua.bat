@@ -6,14 +6,22 @@ echo   PUBLICADOR AUTOMATICO - GEOVISOR ALTO PARAGUA (CIPCA / SIV)
 echo   (Repositorio independiente: NO modifica geovisor-weimar)
 echo ============================================================================
 
-set "GH=D:\Weimar\Documents\ArcGIS\Projects\MyProject17\gh_cli\bin\gh.exe"
-cd /d "C:\Users\Weimar\.gemini\antigravity\scratch\geovisor-alto-paragua"
+cd /d "%~dp0.."
 
-"C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe" scripts\github_actions_sync.py
+if exist "C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe" (
+    "C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe" scripts\github_actions_sync.py
+) else (
+    python scripts\github_actions_sync.py
+)
 
-git add -A
-git commit -m "Actualizacion Geovisor Alto Paragua (Hora Bolivia UTC-4, Viento Vivo, Ley 1720)"
-git push -u origin main
+git add data\ index.html sw.js manifest.webmanifest img\ scripts\ .github\
+git diff --staged --quiet
+if %errorlevel%==0 (
+    echo [INFO] No hay cambios nuevos para publicar.
+) else (
+    git commit -m "Actualizacion Geovisor Alto Paragua (Hora Bolivia UTC-4, Viento Vivo, Ley 1720)"
+    git push -u origin main
+)
 
 echo.
 echo [OK] Cambios publicados en https://weimartc-spec.github.io/geovisor-alto-paragua/

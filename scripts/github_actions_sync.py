@@ -37,6 +37,8 @@ def fetch_all_esri(base_url):
             "f": "json"
         })
         data = get_json(f"{base_url}?{q}")
+        if "error" in data:
+            raise RuntimeError(f"Error ArcGIS REST ({base_url}): {data['error']}")
         feats = data.get("features", [])
         all_feats.extend(feats)
         if len(feats) < step and not data.get("exceededTransferLimit"):
@@ -190,84 +192,86 @@ def main():
             "prov": pname
         })
 
-    if viirs_out:
-        with open(os.path.join(DATA_DIR, "focos_viirs.json"), "w", encoding="utf-8") as f:
-            json.dump(viirs_out, f, ensure_ascii=False, separators=(",", ":"))
-        with open(os.path.join(DATA_DIR, "focos_modis.json"), "w", encoding="utf-8") as f:
-            json.dump(modis_out, f, ensure_ascii=False, separators=(",", ":"))
+    with open(os.path.join(DATA_DIR, "focos_viirs.json"), "w", encoding="utf-8") as f:
+        json.dump(viirs_out, f, ensure_ascii=False, separators=(",", ":"))
+    with open(os.path.join(DATA_DIR, "focos_modis.json"), "w", encoding="utf-8") as f:
+        json.dump(modis_out, f, ensure_ascii=False, separators=(",", ":"))
 
-        for mf in mun_gj["features"]:
-            mn = mf["properties"]["municipio"]
-            mf["properties"]["focos_viirs"] = mun_v_cnt.get(mn, 0)
-            mf["properties"]["focos_modis"] = mun_m_cnt.get(mn, 0)
-            mf["properties"]["frp_max_mw"] = mun_max_frp.get(mn, 0.0)
-        with open(os.path.join(DATA_DIR, "municipios_chiquitania.json"), "w", encoding="utf-8") as f:
-            json.dump(mun_gj, f, ensure_ascii=False, separators=(",", ":"))
+    for mf in mun_gj["features"]:
+        mn = mf["properties"]["municipio"]
+        mf["properties"]["focos_viirs"] = mun_v_cnt.get(mn, 0)
+        mf["properties"]["focos_modis"] = mun_m_cnt.get(mn, 0)
+        mf["properties"]["frp_max_mw"] = mun_max_frp.get(mn, 0.0)
+    with open(os.path.join(DATA_DIR, "municipios_chiquitania.json"), "w", encoding="utf-8") as f:
+        json.dump(mun_gj, f, ensure_ascii=False, separators=(",", ":"))
 
-        # Actualizar vectores de viento sobre los clusters activos usando Open-Meteo (GFS/IFS)
-        clusters = {}
-        for p in sorted(viirs_out, key=lambda x: (x["mun"] != "San Ignacio de Velasco", -x["frp"])):
-            cs = 0.04 if p["frp"] >= 50.0 else 0.12
-            k = (round(p["lat"] / cs), round(p["lon"] / cs))
-            if k not in clusters:
-                clusters[k] = {"foco": p, "cnt": 1, "max_frp": p["frp"]}
-            else:
-                clusters[k]["cnt"] += 1
+    # Actualizar vectores de viento sobre los clusters activos usando Open-Meteo (GFS/IFS)
+    wind_out = []
+    clusters = {}
+    for p in sorted(viirs_out, key=lambda x: (x["mun"] != "San Ignacio de Velasco", -x["frp"])):
+        cs = 0.04 if p["frp"] >= 50.0 else 0.12
+        k = (round(p["lat"] / cs), round(p["lon"] / cs))
+        if k not in clusters:
+            clusters[k] = {"foco": p, "cnt": 1, "max_frp": p["frp"]}
+        else:
+            clusters[k]["cnt"] += 1
 
-        top_clusters = list(clusters.values())[:90]
-        if top_clusters:
-            lats = ",".join(str(round(c["foco"]["lat"], 4)) for c in top_clusters)
-            lons = ",".join(str(round(c["foco"]["lon"], 4)) for c in top_clusters)
-            om_url = f"https://api.open-meteo.com/v1/forecast?latitude={lats}&longitude={lons}&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh"
-            try:
-                om_res = get_json(om_url, timeout=45)
-                if isinstance(om_res, dict):
-                    om_res = [om_res]
-                wind_out = []
-                for c_info, w_item in zip(top_clusters, om_res):
-                    cur = w_item.get("current") or {}
-                    spd = round(float(cur.get("wind_speed_10m") or 0.0), 1)
-                    gust = round(float(cur.get("wind_gusts_10m") or spd), 1)
-                    deg_from = round(float(cur.get("wind_direction_10m") or 0.0), 1)
-                    deg_to = round((deg_from + 180.0) % 360.0, 1)
-                    to_card = COMPASS_16[int(round(deg_to / 22.5)) % 16]
-                    from_card = COMPASS_16[int(round(deg_from / 22.5)) % 16]
-                    riesgo = "Extremo (Propagación Rápida)" if spd >= 25 else ("Alto (Viento Moderado-Fuerte)" if spd >= 15 else ("Moderado (Brisa Activa)" if spd >= 8 else "Bajo (Viento Leve)"))
-                    fp = c_info["foco"]
-                    wind_out.append({
-                        "lat": fp["lat"],
-                        "lon": fp["lon"],
-                        "mun": fp["mun"],
-                        "prov": fp["prov"],
-                        "spd": spd,
-                        "gust": gust,
-                        "deg_to": deg_to,
-                        "deg_from": deg_from,
-                        "to_card": to_card,
-                        "from_card": from_card,
-                        "riesgo": riesgo,
-                        "frp": c_info["max_frp"],
-                        "cnt": c_info["cnt"]
-                    })
-                if wind_out:
-                    with open(os.path.join(DATA_DIR, "viento_focos.json"), "w", encoding="utf-8") as f:
-                        json.dump(wind_out, f, ensure_ascii=False, separators=(",", ":"))
-            except Exception as e:
-                print("Aviso Open-Meteo:", e)
+    top_clusters = list(clusters.values())[:90]
+    if top_clusters:
+        lats = ",".join(str(round(c["foco"]["lat"], 4)) for c in top_clusters)
+        lons = ",".join(str(round(c["foco"]["lon"], 4)) for c in top_clusters)
+        om_url = f"https://api.open-meteo.com/v1/forecast?latitude={lats}&longitude={lons}&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh"
+        try:
+            om_res = get_json(om_url, timeout=45)
+            if isinstance(om_res, dict):
+                om_res = [om_res]
+            for c_info, w_item in zip(top_clusters, om_res):
+                cur = w_item.get("current") or {}
+                spd = round(float(cur.get("wind_speed_10m") or 0.0), 1)
+                gust = round(float(cur.get("wind_gusts_10m") or spd), 1)
+                deg_from = round(float(cur.get("wind_direction_10m") or 0.0), 1)
+                deg_to = round((deg_from + 180.0) % 360.0, 1)
+                to_card = COMPASS_16[int(round(deg_to / 22.5)) % 16]
+                from_card = COMPASS_16[int(round(deg_from / 22.5)) % 16]
+                riesgo = "Extremo (Propagación Rápida)" if spd >= 25 else ("Alto (Viento Moderado-Fuerte)" if spd >= 15 else ("Moderado (Brisa Activa)" if spd >= 8 else "Bajo (Viento Leve)"))
+                fp = c_info["foco"]
+                wind_out.append({
+                    "lat": fp["lat"],
+                    "lon": fp["lon"],
+                    "mun": fp["mun"],
+                    "prov": fp["prov"],
+                    "spd": spd,
+                    "gust": gust,
+                    "deg_to": deg_to,
+                    "deg_from": deg_from,
+                    "to_card": to_card,
+                    "from_card": from_card,
+                    "riesgo": riesgo,
+                    "frp": c_info["max_frp"],
+                    "cnt": c_info["cnt"]
+                })
+        except Exception as e:
+            print("Aviso Open-Meteo:", e)
 
-        cfg_p = os.path.join(DATA_DIR, "config.json")
-        with open(cfg_p, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-        now_utc = datetime.datetime.now(datetime.timezone.utc)
-        now_bot = now_utc - datetime.timedelta(hours=4)
-        cfg["updated_utc"] = now_utc.strftime("%Y-%m-%d %H:%M UTC")
-        cfg["updated_bot"] = now_bot.strftime("%Y-%m-%d %H:%M BOT (UTC-4)")
-        cfg["total_viirs"] = len(viirs_out)
-        cfg["total_modis"] = len(modis_out)
-        cfg["total_criticos"] = sum(1 for x in viirs_out if x["frp"] >= 50.0)
-        with open(cfg_p, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=2)
-        print(f"Sync exitoso: {len(viirs_out)} VIIRS | {len(modis_out)} MODIS | {cfg['updated_bot']}")
+    if wind_out or not viirs_out:
+        with open(os.path.join(DATA_DIR, "viento_focos.json"), "w", encoding="utf-8") as f:
+            json.dump(wind_out, f, ensure_ascii=False, separators=(",", ":"))
+
+    cfg_p = os.path.join(DATA_DIR, "config.json")
+    with open(cfg_p, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    now_bot = now_utc - datetime.timedelta(hours=4)
+    cfg["updated_utc"] = now_utc.strftime("%Y-%m-%d %H:%M UTC")
+    cfg["updated_bot"] = now_bot.strftime("%Y-%m-%d %H:%M BOT (UTC-4)")
+    cfg["total_viirs"] = len(viirs_out)
+    cfg["total_modis"] = len(modis_out)
+    cfg["total_criticos"] = sum(1 for x in viirs_out if x["frp"] >= 50.0)
+    if wind_out or not viirs_out:
+        cfg["total_vectores_viento"] = len(wind_out)
+    with open(cfg_p, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    print(f"Sync exitoso: {len(viirs_out)} VIIRS | {len(modis_out)} MODIS | {len(wind_out)} viento | {cfg['updated_bot']}")
 
 if __name__ == "__main__":
     main()
