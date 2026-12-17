@@ -1,4 +1,4 @@
-const CACHE_NAME = 'geovisor-altoparagua-v2';
+const CACHE_NAME = 'geovisor-altoparagua-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const CORE_ASSETS = [
   './data/config.json',
   './data/comunidades_siv.json',
   './data/territorios_protegidos_siv.json',
+  './data/limite_distrito_ocho.json',
   './data/municipios_chiquitania.json',
   './data/desmontes_2026.json',
   './data/cicatrices_quema_2026.json',

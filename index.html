@@ -489,6 +489,15 @@
             <span style="font-size:9.5px; color:#38bdf8;">UTC-4 / EPSG:4326</span>
           </div>
 
+          <div class="layer-item" style="background:rgba(6, 182, 212, 0.14); border:1px solid rgba(0, 229, 255, 0.45); padding:5px 6px; border-radius:6px; margin-bottom:3px;">
+            <label class="layer-left">
+              <input type="checkbox" id="chk-dist8" checked onchange="toggleLayer('distrito8', this.checked)" />
+              <span class="swatch swatch-rect" style="background:rgba(6, 182, 212, 0.22); border:2px solid #00e5ff;"></span>
+              <span style="color:#67e8f9; font-weight:700;">Limite distrito ocho</span>
+            </label>
+            <span class="badge-count" style="cursor:pointer; color:#67e8f9;" title="Hacer zoom al límite" onclick="zoomToDistrito8()">D-8</span>
+          </div>
+
           <div class="layer-item" style="background:rgba(16, 185, 129, 0.11); border:1px solid rgba(16,185,129,0.3); padding:5px 6px; border-radius:6px; margin-bottom:3px;">
             <label class="layer-left">
               <input type="checkbox" id="chk-com" checked onchange="toggleLayer('comunidades', this.checked)" />
@@ -834,6 +843,8 @@
     let munIndexed = [];
     let comunidadesList = [];
     let territoriosData = null;
+    let distrito8Data = null;
+    let distrito8Bounds = null;
     let aguaData = null;
     let desmGeojsonData = null;
     let quemaGeojsonData = null;
@@ -865,6 +876,7 @@
       quema_poly: L.layerGroup(),
       desm_poly: L.layerGroup().addTo(map),
       mun: L.layerGroup().addTo(map),
+      distrito8: L.layerGroup().addTo(map),
       prog_pts: L.layerGroup(),
       agua: L.layerGroup(),
       modis: L.layerGroup(),
@@ -1501,6 +1513,47 @@
       document.getElementById('cnt-terr').textContent = territoriosData.features.length;
     }
 
+    function renderDistrito8() {
+      layers.distrito8.clearLayers();
+      distrito8Bounds = null;
+      if (!distrito8Data || !distrito8Data.features || !distrito8Data.features.length) return;
+      const lyr = L.geoJSON(distrito8Data, {
+        style: () => ({
+          color: '#00e5ff',
+          weight: 2.8,
+          dashArray: '8, 4',
+          fillColor: '#06b6d4',
+          fillOpacity: 0.08
+        }),
+        onEachFeature: (feat, l) => {
+          const p = feat.properties || {};
+          const haStr = Number(p.area_ha || 0).toLocaleString('es-BO', { maximumFractionDigits: 1 });
+          const km2Str = Number(p.area_km2 || 0).toLocaleString('es-BO', { maximumFractionDigits: 2 });
+          l.bindPopup(`
+            <div class="popup-title" style="color:#67e8f9;">🗺️ Limite distrito ocho</div>
+            <div class="popup-grid">
+              <span class="popup-key">Municipio:</span><span class="popup-val">${p.municipio || 'San Ignacio de Velasco'}</span>
+              <span class="popup-key">Superficie:</span><span class="popup-val" style="color:#67e8f9">${haStr} ha (${km2Str} km²)</span>
+            </div>
+          `);
+        }
+      });
+      distrito8Bounds = lyr.getBounds();
+      layers.distrito8.addLayer(lyr);
+    }
+
+    function zoomToDistrito8() {
+      const chk = document.getElementById('chk-dist8');
+      if (chk && !chk.checked) {
+        chk.checked = true;
+        toggleLayer('distrito8', true);
+      }
+      if (distrito8Bounds && distrito8Bounds.isValid()) {
+        map.flyToBounds(distrito8Bounds, { padding: [30, 30], duration: 1.1 });
+        showToast('🗺️ Enfocando Limite distrito ocho');
+      }
+    }
+
     function renderFuentesAgua() {
       layers.agua.clearLayers();
       if (!aguaData) return;
@@ -2104,7 +2157,11 @@
       populateMunicipalityDropdown(false);
       document.getElementById('sel-mun').value = 'San Ignacio de Velasco';
       applyFilters();
-      map.flyTo([-14.55, -61.08], 9, { duration: 1.3 });
+      if (distrito8Bounds && distrito8Bounds.isValid()) {
+        map.flyToBounds(distrito8Bounds, { padding: [30, 30], duration: 1.3 });
+      } else {
+        map.flyTo([-14.55, -61.08], 9, { duration: 1.3 });
+      }
       showToast('🌿 Vista Distrito 8 — Alto Paraguá (San Ignacio de Velasco)');
     }
 
@@ -2172,11 +2229,12 @@
 
     async function initGeovisor() {
       try {
-        const [cfg, munGj, comGj, terrGj, aguaGj, desmGj, quemaGj, ffGj, viirsArr, modisArr, windArr] = await Promise.all([
+        const [cfg, munGj, comGj, terrGj, dist8Gj, aguaGj, desmGj, quemaGj, ffGj, viirsArr, modisArr, windArr] = await Promise.all([
           fetch('data/config.json').then(r => r.json()),
           fetch('data/municipios_chiquitania.json').then(r => r.json()),
           fetch('data/comunidades_siv.json').then(r => r.json()),
           fetch('data/territorios_protegidos_siv.json').then(r => r.json()),
+          fetch('data/limite_distrito_ocho.json').then(r => r.json()).catch(() => null),
           fetch('data/fuentes_agua_siv.json').then(r => r.json()),
           fetch('data/desmontes_2026.json').then(r => r.json()),
           fetch('data/cicatrices_quema_2026.json').then(r => r.json()).catch(() => ({ type: 'FeatureCollection', features: [] })),
@@ -2195,6 +2253,7 @@
         }));
         comunidadesList = (comGj.features || []).map(f => f.properties);
         territoriosData = terrGj;
+        distrito8Data = dist8Gj;
         aguaData = aguaGj;
         desmGeojsonData = desmGj;
         quemaGeojsonData = quemaGj;
@@ -2205,6 +2264,7 @@
 
         renderComunidades();
         renderTerritoriosProtegidos();
+        renderDistrito8();
         renderFuentesAgua();
         renderForestForesight();
         renderMunicipios();
