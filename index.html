@@ -405,7 +405,7 @@
             <span id="live-status-text">CARGANDO...</span>
           </span>
         </h1>
-        <p>Monitoreo Comunitario Distrito 8 (San Ignacio de Velasco) • NASA FIRMS + Viento Vivo Open-Meteo + Sentinel-2 dNBR/ΔNDVI + Ley 1720 • Hora Bolivia (UTC-4)</p>
+        <p>Monitoreo Comunitario Distrito 8 (San Ignacio de Velasco) • NASA FIRMS + Viento Vivo Open-Meteo + Sentinel-2 & Dynamic World 10m (2026) • Hora Bolivia (UTC-4)</p>
       </div>
     </div>
     <div class="header-actions">
@@ -467,8 +467,8 @@
             <div class="kpi-label">Desmontes 2026</div>
           </div>
           <div class="kpi-card kpi-ley">
-            <div class="kpi-val" id="kpi-ley" style="color:#facc15;">0</div>
-            <div class="kpi-label">Alerta Ley 1720 (SIV)</div>
+            <div class="kpi-val" id="kpi-ley" style="color:#67e8f9;">0 ha</div>
+            <div class="kpi-label">Desmontes en D-8</div>
           </div>
           <div class="kpi-card kpi-com">
             <div class="kpi-val" id="kpi-com" style="color:#34d399;">27</div>
@@ -572,7 +572,7 @@
             <label class="layer-left">
               <input type="checkbox" id="chk-desm" checked onchange="toggleLayer('desm_poly', this.checked)" />
               <span class="swatch swatch-rect" style="background:rgba(217, 70, 239, 0.55); border:2px solid #facc15;"></span>
-              <span style="color:#f0abfc; font-weight:700;">🪓 Desmontes Antrópicos 2026 + Cruce Ley 1720</span>
+              <span style="color:#f0abfc; font-weight:700;">🪓 Desmontes Antrópicos 2026</span>
             </label>
             <span class="badge-count" id="cnt-desm">0</span>
           </div>
@@ -806,7 +806,7 @@
       <span>•</span>
       <span style="color:#34d399; font-weight:700;">🕒 Hora Bolivia (UTC-4)</span>
       <span>•</span>
-      <span>CIPCA Alto Paraguá • FIRMS + Open-Meteo + Sentinel-2 + Ley 1720</span>
+      <span>CIPCA Alto Paraguá • FIRMS + Open-Meteo + Sentinel-2 / Dynamic World 2026</span>
     </div>
   </div>
 
@@ -815,13 +815,21 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let swReloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !swReloading) {
+          swReloading = true;
+          window.location.reload();
+        }
+      });
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
     const COMPASS_16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSO", "SO", "OSO", "O", "ONO", "NO", "NNO"];
 
     const map = L.map('map', {
-      center: [-14.72, -61.05],
+      center: [-15.48, -60.88],
       zoom: 8,
       preferCanvas: true,
       zoomControl: false
@@ -833,6 +841,7 @@
       territoriosPane: 350,
       poligonosPane: 410,
       limitesPane: 440,
+      distrito8Pane: 475,
       puntosPane: 520,
       vientoPane: 580,
       criticosPane: 640
@@ -1669,18 +1678,32 @@
       document.getElementById('cnt-terr').textContent = territoriosData.features.length;
     }
 
+    const distrito8SvgRenderer = L.svg({ pane: 'distrito8Pane' });
+
     function renderDistrito8() {
       layers.distrito8.clearLayers();
       distrito8Bounds = null;
       if (!distrito8Data || !distrito8Data.features || !distrito8Data.features.length) return;
-      const lyr = L.geoJSON(distrito8Data, {
-        pane: 'limitesPane',
+      const halo = L.geoJSON(distrito8Data, {
+        pane: 'distrito8Pane',
+        renderer: distrito8SvgRenderer,
+        interactive: false,
         style: () => ({
-          color: '#00e5ff',
-          weight: 2.8,
-          dashArray: '8, 4',
+          color: '#020617',
+          weight: 6.5,
+          opacity: 0.9,
+          fill: false
+        })
+      });
+      const lyr = L.geoJSON(distrito8Data, {
+        pane: 'distrito8Pane',
+        renderer: distrito8SvgRenderer,
+        style: () => ({
+          color: '#00f0ff',
+          weight: 3.4,
+          opacity: 1.0,
           fillColor: '#06b6d4',
-          fillOpacity: 0.08
+          fillOpacity: 0.05
         }),
         onEachFeature: (feat, l) => {
           const p = feat.properties || {};
@@ -1696,6 +1719,7 @@
         }
       });
       distrito8Bounds = lyr.getBounds();
+      layers.distrito8.addLayer(halo);
       layers.distrito8.addLayer(lyr);
     }
 
@@ -1760,13 +1784,13 @@
 
       if (desmGeojsonData && desmGeojsonData.features) {
         let sumHa = 0;
-        let leyCount = 0;
+        let d8Ha = 0;
         currentFilteredDesm = desmGeojsonData.features.filter(f => {
           const p = f.properties;
           if (prov !== 'ALL' && p.provincia !== prov) return false;
           if (mun !== 'ALL' && p.municipio !== mun) return false;
           sumHa += (p.area_ha || 0);
-          if (p.alerta_ley1720) leyCount++;
+          if (p.zona_ap) d8Ha += (p.area_ha || 0);
           return true;
         });
 
@@ -1774,30 +1798,28 @@
           pane: 'poligonosPane',
           style: (feat) => {
             const p = feat.properties;
-            const isLey = Boolean(p.alerta_ley1720);
+            const isD8 = Boolean(p.zona_ap);
             const isSmall = p.clase === 3;
             return {
-              color: isLey ? '#facc15' : (isSmall ? '#f5d0fe' : '#f0abfc'),
-              weight: isLey ? 2.4 : 1.6,
-              fillColor: isLey ? '#e879f9' : '#d946ef',
-              fillOpacity: isLey ? 0.58 : 0.44
+              color: isD8 ? '#facc15' : (isSmall ? '#f5d0fe' : '#f0abfc'),
+              weight: isD8 ? 2.2 : 1.5,
+              fillColor: isD8 ? '#e879f9' : '#d946ef',
+              fillOpacity: isD8 ? 0.56 : 0.42
             };
           },
           onEachFeature: (feat, lyr) => {
             const p = feat.properties;
-            const leyBadge = p.alerta_ley1720
-              ? `<span style="color:#facc15;font-weight:800;">⚠️ SÍ (Pequeña Propiedad ≤500 ha sujeta a conversión Ley 1720)</span>`
-              : `No aplica / Otra categoría`;
             lyr.bindPopup(`
-              <div class="popup-title" style="color:#f0abfc;">🪓 ${escapeHtml(p.tipo)}</div>
+              <div class="popup-title" style="color:#f0abfc;">🪓 ${escapeHtml(p.tipo || 'Desmonte Antrópico 2026')}</div>
               <div class="popup-grid">
                 <span class="popup-key">Superficie:</span><span class="popup-val" style="color:#fde047">${Number(p.area_ha).toLocaleString('es-BO')} ha</span>
+                <span class="popup-key">Mes Detectado:</span><span class="popup-val" style="color:#67e8f9">${escapeHtml(p.mes_deteccion || '2026 (Ene–Dic)')}</span>
+                <span class="popup-key">Periodo Evaluado:</span><span class="popup-val">${escapeHtml(p.ventana_analisis || '2026-01-01 a hoy')}</span>
                 <span class="popup-key">Comunidad Cercana:</span><span class="popup-val" style="color:#6ee7b7">A ${escapeHtml(p.dist_com_km ?? '?')} km al ${escapeHtml(p.rumbo_com ?? '')} de ${escapeHtml(p.comunidad_cercana ?? 'N/D')}</span>
-                <span class="popup-key">Tenencia Catastral:</span><span class="popup-val">${escapeHtml(p.tenencia || 'N/D')}</span>
-                <span class="popup-key">Alerta Ley 1720:</span><span class="popup-val">${leyBadge}</span>
+                <span class="popup-key">Jurisdicción / Zona:</span><span class="popup-val">${escapeHtml(p.tenencia || 'N/D')}</span>
                 <span class="popup-key">Área Protegida/TIOC:</span><span class="popup-val">${escapeHtml(p.area_protegida || 'Ninguna')}</span>
                 <span class="popup-key">Municipio:</span><span class="popup-val">${escapeHtml(p.municipio)} (${escapeHtml(p.provincia)})</span>
-                <span class="popup-key">Criterio Técnico:</span><span class="popup-val">${escapeHtml(p.delta_ndvi)}</span>
+                <span class="popup-key">Metodología / Sensor:</span><span class="popup-val">${escapeHtml(p.sensor || 'Sentinel-2 + Dynamic World 10m')}</span>
               </div>
             `);
           }
@@ -1805,7 +1827,7 @@
         layers.desm_poly.addLayer(desmLyr);
         document.getElementById('cnt-desm').textContent = `${currentFilteredDesm.length}`;
         document.getElementById('kpi-desm').textContent = sumHa >= 1000 ? `${(sumHa / 1000).toFixed(1)}k ha` : `${Math.round(sumHa)} ha`;
-        document.getElementById('kpi-ley').textContent = leyCount.toLocaleString();
+        document.getElementById('kpi-ley').textContent = d8Ha >= 1000 ? `${(d8Ha / 1000).toFixed(1)}k ha` : `${Math.round(d8Ha)} ha`;
       }
 
       if (quemaGeojsonData && quemaGeojsonData.features) {

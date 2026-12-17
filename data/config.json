@@ -62,11 +62,14 @@
   "total_modis": 148,
   "total_criticos": 53,
   "total_acumulados_2026": 6727,
-  "total_desmontes_2026": 211,
-  "total_ha_desmontes_2026": 31480.1,
+  "total_desmontes_2026": 1332,
+  "total_ha_desmontes_2026": 38855.9,
   "total_vectores_viento": 90,
-  "total_cicatrices_quema_2026": 157,
-  "total_ha_quema_2026": 28340.3,
-  "alertas_ley1720_siv": 3,
-  "updated_bot": "2026-12-17 10:02 BOT (UTC-4)"
+  "total_cicatrices_quema_2026": 35,
+  "total_ha_quema_2026": 602.3,
+  "alertas_ley1720_siv": 0,
+  "updated_bot": "2026-12-17 10:02 BOT (UTC-4)",
+  "total_desmontes_d8_2026": 602,
+  "total_ha_desmontes_d8_2026": 13498.4,
+  "desmontes_periodo": "2026-01-01 a 2026-12-17"
 }

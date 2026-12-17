@@ -1,5 +1,5 @@
-const CORE_CACHE = 'geovisor-altoparagua-core-v4';
-const RUNTIME_CACHE = 'geovisor-altoparagua-runtime-v4';
+const CORE_CACHE = 'geovisor-altoparagua-core-v5';
+const RUNTIME_CACHE = 'geovisor-altoparagua-runtime-v5';
 const MAX_RUNTIME_ENTRIES = 120;
 
 const CORE_ASSETS = [
@@ -59,8 +59,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first seguro para datos locales (/data/) con respaldo offline
-  if (url.origin === self.location.origin && url.pathname.includes('/data/')) {
+  // Network-first para HTML principal y datos locales (/data/) para ver siempre cambios recientes al primer intento
+  const isNavOrHtml = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html');
+  if (url.origin === self.location.origin && (isNavOrHtml || url.pathname.includes('/data/'))) {
     event.respondWith(
       fetch(req)
         .then((res) => {
